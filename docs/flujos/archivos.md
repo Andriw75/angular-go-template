@@ -149,9 +149,10 @@ Cuando cambia el estado de una entidad, sus imágenes se mueven de carpeta:
 
 `ArchivoHandler.Upload`:
 
-1. `ParseMultipartForm(100 MB)`.
-2. Lee `files` y `visibilidad`.
-3. Valida extensiones permitidas.
+1. `ParseMultipartForm(32 MB)`.
+2. Lee `files` y `visibilidad`. Si falta, usa `propietario`; si es inválida,
+   responde `400`.
+3. Valida extensión y magic bytes.
 4. Elige `PublicFilesDir` si `publico`; si no, `PrivateFilesDir`.
 5. Inserta en `archivos` con `user_id`.
 6. Responde con `url` y `publico`.
@@ -162,7 +163,8 @@ Cuando cambia el estado de una entidad, sus imágenes se mueven de carpeta:
 - Paginación `offset`/`limit` y búsqueda `q`.
 - El listado responde `{ "data": [...], "offset": 0, "limit": 20, "has_more": false }`
   y no incluye `total`.
-- Devuelve metadata de todos los archivos con `publico`.
+- Devuelve metadata de los archivos visibles para el usuario: los
+  `propietario` de otros usuarios no se listan ni se cuentan.
 - `ArchivoResponse` no incluye `user_id`.
 
 ### Servido

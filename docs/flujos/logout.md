@@ -33,6 +33,7 @@ Usuario          SidebarComponent       AuthService              API Go
    - Obtiene los claims del contexto.
    - Si `JWT_STORE_ENABLED` y el token tiene `jti`, ejecuta
      `JWTStore.Remove(claims.ID)`.
+   - Cierra los streams SSE de esa sesión con `SSEHub.CloseJTI(claims.ID)`.
    - Borra la cookie con el mismo `Name`, `Path`, `HttpOnly`, `Secure` y
      `SameSite`, pero `Value: ""` y `MaxAge: -1`.
    - Responde `200 {"message":"logged out"}`.

@@ -120,26 +120,33 @@ ruta SSE de la aplicación.
 3. Calcula los canales permitidos desde `sseChannels` (module + name + permiso).
 4. Si no hay ningún canal permitido → `403` y no abre el stream.
 5. Escribe cabeceras `text/event-stream`, `no-cache`, `keep-alive`.
-6. Registra el cliente en `SSEHub` con sus canales permitidos.
+6. Registra el cliente en `SSEHub` con sus canales permitidos, `userID`, `jti`
+   y expiración (máximo 5 conexiones por usuario).
 7. Envía un evento `type: "current"` por cada canal permitido con su snapshot.
 8. Itera leyendo eventos del canal y escribiendo `data: <json>\n\n`.
-9. Al cortarse el contexto (cliente desconectado), sale y se desregistra.
+9. Cada `SSE_REVALIDATE_SECONDS` recarga el usuario y comprueba `activo`,
+   `must_change_password`, expiración y `jti`; si la sesión ya no es válida,
+   envía `auth/session_expired` y cierra el stream.
+10. Envía un heartbeat cada 20 s y cierra a los `SSE_MAX_MINUTES`.
+11. Al cortarse el contexto (cliente desconectado), sale y se desregistra.
 
 ### `SSEHub`
 
 `back/api/handlers/sse.go`:
 
 - `clients map[*sseClient]struct{}`; cada cliente guarda sus canales
-  `(module, name)` permitidos.
-- `Register(channels)` crea un canal **bufferizado de 64** y registra el set de
-  canales.
+  `(module, name)` permitidos, `userID`, `jti` y expiración.
+- `Register(channels, userID, jti, expires)` crea un canal **bufferizado de 64**
+  y registra el set de canales.
 - `Broadcast(module, name, event)` envía solo a los clientes suscritos a ese
   canal, con `select` no bloqueante: si un cliente está lento y su buffer está
   lleno, **se descarta el evento** para ese cliente.
+- `CloseUser(userID)` y `CloseJTI(jti)` cierran los streams afectados por
+  logout, cambio de contraseña, permisos, desactivación o borrado.
 - `Unregister()` elimina y cierra el canal.
 
-El hub no filtra por identidad de usuario: filtra por canales permitidos, que el
-handler calculó a partir de los permisos del JWT al conectar.
+El hub filtra por canales permitidos y por identidad de sesión. La autorización
+no se congela al conectar: el handler revalida la sesión periódicamente.
 
 ### `ActivosStore`
 
