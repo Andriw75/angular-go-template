@@ -22,6 +22,7 @@ func NewRouter(deps *handlers.Dependencies) chi.Router {
 	r.Use(csrfProtection(deps.Config.CSRFCookieName))
 
 	authHandler := handlers.NewAuthHandler(deps)
+	captchaHandler := handlers.NewCaptchaHandler(deps)
 	userHandler := handlers.NewUserHandler(deps)
 	permisoHandler := handlers.NewPermisoHandler(deps)
 	busHandler := handlers.NewBusHandler(deps)
@@ -39,6 +40,7 @@ func NewRouter(deps *handlers.Dependencies) chi.Router {
 
 	r.Route("/auth", func(r chi.Router) {
 		r.Use(middleware.Timeout(30 * time.Second))
+		r.Get("/captcha", captchaHandler.Challenge)
 		r.Post("/token", authHandler.Token)
 		r.Group(func(r chi.Router) {
 			r.Use(authHandler.AuthMiddleware())

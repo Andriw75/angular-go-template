@@ -19,6 +19,7 @@ func validProductionConfig() *Config {
 		DBType:             "sqlite",
 		DBSSLMode:          "disable",
 		PublicDir:          "C:/srv/template",
+		CaptchaEnabled:     true,
 	}
 }
 
@@ -40,6 +41,7 @@ func TestConfigProductionRejectsInsecureSettings(t *testing.T) {
 		{name: "public dir vacio", mutate: func(c *Config) { c.PublicDir = "" }},
 		{name: "cors http", mutate: func(c *Config) { c.CORSOrigin = "http://example.com" }},
 		{name: "postgres sin ssl", mutate: func(c *Config) { c.DBType = "postgres"; c.DBSSLMode = "disable" }},
+		{name: "captcha apagado", mutate: func(c *Config) { c.CaptchaEnabled = false }},
 	}
 
 	for _, tc := range tests {
@@ -69,5 +71,48 @@ func TestConfigDevelopmentAllowsLocalDefaults(t *testing.T) {
 	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("configuracion de desarrollo rechazada: %v", err)
+	}
+}
+
+func TestConfigCaptchaDerivesSecretAndDefaults(t *testing.T) {
+	cfg := &Config{
+		AppEnv:           "development",
+		JWTSecret:        strings.Repeat("x", 32),
+		JWTExpirationMin: 15,
+		JWTRenewMin:      5,
+		CSRFCookieName:   "csrf_token",
+		CORSOrigin:       "http://localhost:4200",
+		DBType:           "sqlite",
+		CaptchaEnabled:   true,
+	}
+
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("configuracion valida rechazada: %v", err)
+	}
+	if len(cfg.CaptchaSecret) < 32 {
+		t.Fatalf("se esperaba un secreto derivado de 32+ caracteres, se obtuvo %d", len(cfg.CaptchaSecret))
+	}
+	if cfg.CaptchaTTLSeconds != 120 {
+		t.Fatalf("ttl = %d, se esperaba 120", cfg.CaptchaTTLSeconds)
+	}
+	if cfg.CaptchaDifficultyBits != 16 || cfg.CaptchaMaxDifficultyBits != 22 {
+		t.Fatalf("dificultades = %d/%d, se esperaba 16/22", cfg.CaptchaDifficultyBits, cfg.CaptchaMaxDifficultyBits)
+	}
+}
+
+func TestConfigCaptchaRejectsShortSecret(t *testing.T) {
+	cfg := &Config{
+		AppEnv:           "development",
+		JWTSecret:        strings.Repeat("x", 32),
+		JWTExpirationMin: 15,
+		JWTRenewMin:      5,
+		CSRFCookieName:   "csrf_token",
+		CORSOrigin:       "http://localhost:4200",
+		DBType:           "sqlite",
+		CaptchaEnabled:   true,
+		CaptchaSecret:    "corto",
+	}
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("se esperaba error por secreto de captcha corto")
 	}
 }

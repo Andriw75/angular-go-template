@@ -3,7 +3,9 @@ package handlers
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -299,5 +301,101 @@ func TestSSERevalidateAcceptsActiveUser(t *testing.T) {
 	channels, ok := handler.revalidate(context.Background(), client)
 	if !ok || len(channels) == 0 {
 		t.Fatalf("se esperaban canales validos, ok=%v channels=%v", ok, channels)
+	}
+}
+
+func solveCaptchaForTest(t *testing.T, challenge string, difficulty int) string {
+	t.Helper()
+	for i := 0; i < 1_000_000; i++ {
+		nonce := fmt.Sprintf("%x", i)
+		sum := sha256.Sum256([]byte(challenge + ":" + nonce))
+		ok := true
+		full := difficulty / 8
+		for j := 0; j < full; j++ {
+			if sum[j] != 0 {
+				ok = false
+				break
+			}
+		}
+		if ok && difficulty%8 != 0 {
+			ok = sum[full]>>(8-difficulty%8) == 0
+		}
+		if ok {
+			return nonce
+		}
+	}
+	t.Fatal("no se encontro nonce")
+	return ""
+}
+
+func enableCaptcha(handler *AuthHandler) *auth.CaptchaManager {
+	manager := auth.NewCaptchaManager("test-captcha-secret-with-32-chars!!", time.Minute, 8, 12)
+	handler.deps.Config.CaptchaEnabled = true
+	handler.deps.CaptchaManager = manager
+	handler.deps.UserStore = &fakeUserStore{user: &domain.User{
+		ID:       1,
+		Username: "active",
+		Email:    "active@example.com",
+		Activo:   true,
+	}}
+	handler.deps.CryptManager = auth.NewCryptManager()
+	return manager
+}
+
+func TestTokenRequiresCaptchaWhenEnabled(t *testing.T) {
+	handler, _, _ := newTestAuthHandler(t)
+	enableCaptcha(handler)
+
+	req := httptest.NewRequest(http.MethodPost, "/auth/token", strings.NewReader("username=active&password=whatever"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	handler.Token(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, se esperaba 400", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "captcha_required") {
+		t.Fatalf("respuesta = %s, se esperaba captcha_required", rec.Body.String())
+	}
+}
+
+func TestTokenAcceptsValidCaptcha(t *testing.T) {
+	handler, _, _ := newTestAuthHandler(t)
+	manager := enableCaptcha(handler)
+
+	token, challenge, difficulty, _, err := manager.Challenge("192.0.2.1", "test-agent")
+	if err != nil {
+		t.Fatalf("challenge: %v", err)
+	}
+	nonce := solveCaptchaForTest(t, challenge, difficulty)
+
+	body := "username=active&password=whatever&captcha_token=" + token + "&captcha_nonce=" + nonce
+	req := httptest.NewRequest(http.MethodPost, "/auth/token", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("User-Agent", "test-agent")
+	rec := httptest.NewRecorder()
+	handler.Token(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if len(rec.Result().Cookies()) == 0 {
+		t.Fatal("se esperaba cookie de sesion")
+	}
+}
+
+func TestTokenRejectsBotHoneypot(t *testing.T) {
+	handler, _, _ := newTestAuthHandler(t)
+	handler.deps.Config.CaptchaEnabled = false
+	handler.deps.UserStore = &fakeUserStore{user: &domain.User{ID: 1, Username: "active", Activo: true}}
+	handler.deps.CryptManager = auth.NewCryptManager()
+
+	req := httptest.NewRequest(http.MethodPost, "/auth/token", strings.NewReader("username=active&password=whatever&website=spam"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	handler.Token(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, se esperaba 401", rec.Code)
 	}
 }

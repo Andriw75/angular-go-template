@@ -1,6 +1,8 @@
 package services
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -36,6 +38,12 @@ type Config struct {
 	JobTTLMinutes        int
 	SSERevalidateSeconds int
 	SSEMaxMinutes        int
+
+	CaptchaEnabled           bool
+	CaptchaSecret            string
+	CaptchaTTLSeconds        int
+	CaptchaDifficultyBits    int
+	CaptchaMaxDifficultyBits int
 
 	// Bootstrap del primer administrador. Si BootstrapAdminPassword está vacío
 	// no se crea ningún usuario automáticamente.
@@ -79,6 +87,12 @@ func LoadConfig() (*Config, error) {
 		JobTTLMinutes:        getEnvInt("JOB_TTL_MINUTES", 30),
 		SSERevalidateSeconds: getEnvInt("SSE_REVALIDATE_SECONDS", 30),
 		SSEMaxMinutes:        getEnvInt("SSE_MAX_MINUTES", 30),
+
+		CaptchaEnabled:           getEnvBool("CAPTCHA_ENABLED", true),
+		CaptchaSecret:            getEnv("CAPTCHA_SECRET", ""),
+		CaptchaTTLSeconds:        getEnvInt("CAPTCHA_TTL_SECONDS", 120),
+		CaptchaDifficultyBits:    getEnvInt("CAPTCHA_DIFFICULTY_BITS", 16),
+		CaptchaMaxDifficultyBits: getEnvInt("CAPTCHA_MAX_DIFFICULTY_BITS", 22),
 
 		BootstrapAdminUsername: getEnv("BOOTSTRAP_ADMIN_USERNAME", "admin"),
 		BootstrapAdminPassword: getEnv("BOOTSTRAP_ADMIN_PASSWORD", ""),
@@ -137,9 +151,43 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("CSRF_COOKIE_NAME es obligatorio")
 	}
 
+	if c.CaptchaTTLSeconds < 10 {
+		c.CaptchaTTLSeconds = 120
+	}
+	if c.CaptchaTTLSeconds > 600 {
+		c.CaptchaTTLSeconds = 600
+	}
+	if c.CaptchaDifficultyBits < 8 {
+		c.CaptchaDifficultyBits = 16
+	}
+	if c.CaptchaDifficultyBits > 24 {
+		c.CaptchaDifficultyBits = 24
+	}
+	if c.CaptchaMaxDifficultyBits <= 0 {
+		c.CaptchaMaxDifficultyBits = 22
+	}
+	if c.CaptchaMaxDifficultyBits < c.CaptchaDifficultyBits {
+		c.CaptchaMaxDifficultyBits = c.CaptchaDifficultyBits
+	}
+	if c.CaptchaMaxDifficultyBits > 24 {
+		c.CaptchaMaxDifficultyBits = 24
+	}
+	if c.CaptchaEnabled {
+		if c.CaptchaSecret == "" {
+			sum := sha256.Sum256([]byte("captcha:" + c.JWTSecret))
+			c.CaptchaSecret = hex.EncodeToString(sum[:])
+		}
+		if len(c.CaptchaSecret) < 32 {
+			return fmt.Errorf("CAPTCHA_SECRET debe tener al menos 32 caracteres")
+		}
+	}
+
 	if strings.EqualFold(c.AppEnv, "production") {
 		if !c.CookieSecure {
 			return fmt.Errorf("COOKIE_SECURE debe ser true en produccion")
+		}
+		if !c.CaptchaEnabled {
+			return fmt.Errorf("CAPTCHA_ENABLED debe ser true en produccion")
 		}
 		if !c.JWTStoreEnabled {
 			return fmt.Errorf("JWT_STORE_ENABLED debe ser true en produccion")
