@@ -175,8 +175,10 @@ func clientIP(r *http.Request) string {
 
 func (h *AuthHandler) Token(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
-	username := strings.TrimSpace(r.FormValue("username"))
-	password := r.FormValue("password")
+	// PostFormValue evita leer credenciales de la query string, que terminaria
+	// registrada por proxies y logs de acceso.
+	username := strings.TrimSpace(r.PostFormValue("username"))
+	password := r.PostFormValue("password")
 
 	if username == "" || password == "" {
 		writeJSONError(w, http.StatusBadRequest, "username and password are required")
@@ -194,7 +196,7 @@ func (h *AuthHandler) Token(w http.ResponseWriter, r *http.Request) {
 	}
 
 	user, ok := h.deps.UserStore.IsValidPassword(r.Context(), h.deps.CryptManager, username, password)
-	if !ok {
+	if !ok || user == nil || !user.Activo {
 		if h.deps.LoginLimiter != nil {
 			h.deps.LoginLimiter.Fail(key)
 		}
@@ -225,6 +227,13 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 	claims := GetClaims(r.Context())
 	if h.deps.Config.JWTStoreEnabled && claims != nil && claims.ID != "" {
 		h.deps.JWTStore.Remove(claims.ID)
+	}
+	if h.deps.SSEHub != nil && claims != nil {
+		if claims.ID != "" {
+			h.deps.SSEHub.CloseJTI(claims.ID)
+		} else {
+			h.deps.SSEHub.CloseUser(claims.UserID)
+		}
 	}
 
 	h.clearSessionCookie(w)
@@ -304,6 +313,9 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	if h.deps.Config.JWTStoreEnabled {
 		h.deps.JWTStore.RemoveUserTokens(user.ID)
 	}
+	if h.deps.SSEHub != nil {
+		h.deps.SSEHub.CloseUser(user.ID)
+	}
 	h.clearSessionCookie(w)
 
 	writeJSON(w, http.StatusOK, map[string]string{"message": "contraseña actualizada; inicia sesión de nuevo"})
@@ -322,6 +334,12 @@ func (h *AuthHandler) AuthMiddleware(requiredPermission ...string) func(http.Han
 			if err != nil {
 				h.clearSessionCookie(w)
 				writeJSONError(w, http.StatusUnauthorized, "invalid token")
+				return
+			}
+
+			// El claim puede estar desactualizado si el usuario fue desactivado.
+			if !claims.Activo {
+				h.expireSession(w)
 				return
 			}
 
@@ -379,7 +397,7 @@ func (h *AuthHandler) OptionalAuthMiddleware() func(http.Handler) http.Handler {
 			}
 
 			claims, err := h.deps.JWTManager.Validate(cookie.Value)
-			if err != nil {
+			if err != nil || !claims.Activo {
 				next.ServeHTTP(w, r)
 				return
 			}

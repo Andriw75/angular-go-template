@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"time"
 )
+
+const maxSSEClientsPerUser = 5
 
 // SSEEvent es el sobre unico que viaja por el SSE global.
 type SSEEvent struct {
@@ -23,6 +26,9 @@ type sseChannel struct {
 type sseClient struct {
 	ch       chan SSEEvent
 	channels map[sseChannel]struct{}
+	userID   int64
+	jti      string
+	expires  time.Time
 }
 
 type SSEHub struct {
@@ -34,10 +40,25 @@ func NewSSEHub() *SSEHub {
 	return &SSEHub{clients: make(map[*sseClient]struct{})}
 }
 
-// Register crea un cliente suscrito a los canales indicados.
-func (h *SSEHub) Register(channels []sseChannel) *sseClient {
+// Register crea un cliente suscrito a los canales indicados. Devuelve false si
+// el usuario supera el limite de conexiones simultaneas.
+func (h *SSEHub) Register(channels []sseChannel, userID int64, jti string, expires time.Time) (*sseClient, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+
+	if len(channels) == 0 {
+		return nil, false
+	}
+
+	count := 0
+	for c := range h.clients {
+		if c.userID == userID {
+			count++
+		}
+	}
+	if count >= maxSSEClientsPerUser {
+		return nil, false
+	}
 
 	set := make(map[sseChannel]struct{}, len(channels))
 	for _, c := range channels {
@@ -47,9 +68,58 @@ func (h *SSEHub) Register(channels []sseChannel) *sseClient {
 	client := &sseClient{
 		ch:       make(chan SSEEvent, 64),
 		channels: set,
+		userID:   userID,
+		jti:      jti,
+		expires:  expires,
 	}
 	h.clients[client] = struct{}{}
-	return client
+	return client, true
+}
+
+// SetChannels actualiza los canales de un cliente ya registrado.
+func (h *SSEHub) SetChannels(client *sseClient, channels []sseChannel) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if _, ok := h.clients[client]; !ok {
+		return
+	}
+	set := make(map[sseChannel]struct{}, len(channels))
+	for _, c := range channels {
+		set[c] = struct{}{}
+	}
+	client.channels = set
+}
+
+// CloseUser cierra todos los streams de un usuario.
+func (h *SSEHub) CloseUser(userID int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	for client := range h.clients {
+		if client.userID != userID {
+			continue
+		}
+		delete(h.clients, client)
+		close(client.ch)
+	}
+}
+
+// CloseJTI cierra los streams asociados a una sesion concreta.
+func (h *SSEHub) CloseJTI(jti string) {
+	if jti == "" {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	for client := range h.clients {
+		if client.jti != jti {
+			continue
+		}
+		delete(h.clients, client)
+		close(client.ch)
+	}
 }
 
 func (h *SSEHub) Unregister(client *sseClient) {
