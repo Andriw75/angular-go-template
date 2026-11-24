@@ -2,9 +2,11 @@
 
 ## Resumen
 
-El frontend envía `username` y `password` a `POST /auth/token`. El backend valida
-la contraseña contra el hash bcrypt almacenado y, si es correcta, responde con
-los datos del usuario y establece una cookie **HttpOnly** con el JWT.
+El frontend envía `username` y `password` a `POST /auth/token`. Antes de validar
+la contraseña, el backend exige un **CAPTCHA invisible** (proof-of-work firmado +
+honeypot) que el navegador resuelve en un Web Worker. Si el desafío es válido,
+valida la contraseña contra el hash bcrypt almacenado y, si es correcta, responde
+con los datos del usuario y establece una cookie **HttpOnly** con el JWT.
 
 > Importante: la contraseña **no** se guarda en cookies ni en el frontend.
 > Se envía en el cuerpo del request y se descarta. Lo que persiste es el token
@@ -31,12 +33,16 @@ Usuario            LoginComponent        AuthService             API Go
 
 ## Backend
 
-1. Ruta: `POST /auth/token` (`back/api/router.go`), sin autenticación previa.
+1. Rutas: `GET /auth/captcha` (desafío público) y `POST /auth/token`
+   (`back/api/router.go`), sin autenticación previa.
 2. Handler `AuthHandler.Token` (`back/api/handlers/auth.go`):
    - Lee `username` y `password` con `r.PostFormValue` (el frontend envía
      `application/x-www-form-urlencoded`); las credenciales en la query se
      rechazan para no dejarlas en logs.
    - Si falta alguno, responde `400`.
+   - Si el campo honeypot `website` llega con valor, responde `401`.
+   - Si `CAPTCHA_ENABLED=true`, exige `captcha_token` + `captcha_nonce`;
+     un fallo responde `400 captcha_required` o `400 captcha_failed`.
    - Valida credenciales con `UserStore.IsValidPassword`:
      - Busca el usuario por `username`.
      - Compara con `bcrypt.CompareHashAndPassword`.
@@ -61,25 +67,59 @@ Usuario            LoginComponent        AuthService             API Go
    - `Secure` según `COOKIE_SECURE` (`false` en local, `true` detrás de HTTPS).
    - `Expires = ahora + JWT_EXPIRATION_MINUTES`.
 
+## CAPTCHA invisible
+
+Sin servicios de terceros. El objetivo es encarecer el abuso automatizado sin
+mostrar un puzzle al usuario.
+
+1. El login pide `GET /auth/captcha`. El backend genera un `id`, un `challenge`
+   aleatorio y una dificultad (16 bits base, máximo 22).
+2. Firma el payload con `CAPTCHA_SECRET` (HMAC-SHA256) y lo devuelve junto con
+   `challenge`, `difficulty` y `expires_in` (`CAPTCHA_TTL_SECONDS`, 120 s).
+3. El frontend busca en un Web Worker un `nonce` tal que
+   `SHA256(challenge + ":" + nonce)` tenga `difficulty` bits iniciales en cero.
+4. `POST /auth/token` envía `captcha_token` + `captcha_nonce`. El backend
+   comprueba firma, expiración, propósito, **User-Agent**, proof-of-work y que
+   el `id` no se haya usado antes.
+5. El registro de tokens usados vive **en memoria** y se limpia al expirar. Es
+   válido para una instancia; con varias instancias haría falta un store
+   compartido (BD/Redis) para evitar replay entre procesos.
+6. `CAPTCHA_ENABLED=false` desactiva la exigencia; el endpoint responde
+   `{ "enabled": false }` y el login sigue sin CAPTCHA.
+7. Se aplica un límite por IP a la emisión de desafíos (`captchaRateMax`) y los
+   fallos de CAPTCHA cuentan en el `LoginLimiter`.
+
 ## Frontend
 
 1. Ruta `/login` (`front/src/app/app.routes.ts`) protegida por `loginGuard`.
 2. `LoginComponent` (`front/src/app/components/login/login.ts`):
-   - Signals `username`, `password`, `error`, `isLoading`.
+   - Signals `username`, `password`, `honeypot`, `error`, `isLoading`.
    - `handleSubmit` recorta espacios y valida que ambos campos existan.
-   - Llama a `AuthService.login(user, pass)`.
-   - Éxito: `auth.user.set(u)` y navega a `/change-password` si
-     `must_change_password` es `true`; si no, a `/dashboard`.
-   - Error: muestra `Usuario o contraseña incorrectos`.
-   - Si el backend responde `429 too_many_attempts`, el formulario muestra el
-     mismo error genérico; el bloqueo se gestiona en nginx y en Go.
+   - Resuelve el CAPTCHA con `CaptchaService.solve()` y llama a
+     `AuthService.login(user, pass, { captcha, honeypot })`.
+   - Éxito: invalida el CAPTCHA, `auth.user.set(u)` y navega a
+     `/change-password` si `must_change_password` es `true`; si no, a
+     `/dashboard`.
+   - Error: si el código empieza por `captcha_`, muestra que falló la
+     verificación anti-bot; si es `too_many_attempts`, muestra el aviso de
+     espera; si no, `Usuario o contraseña incorrectos`.
+   - El campo honeypot `website` está oculto y no es accesible por teclado; si
+     llega con valor, el backend rechaza el login.
 3. `AuthService` (`front/src/app/services/auth.service.ts`):
-   - `login()` hace `POST ${API_URL}/auth/token` con `URLSearchParams` y
-     `Content-Type: application/x-www-form-urlencoded`.
+   - `login()` hace `POST ${API_URL}/auth/token` con `URLSearchParams`,
+     `Content-Type: application/x-www-form-urlencoded` y los campos
+     `captcha_token`/`captcha_nonce`/`website` cuando aplican.
    - `me()` hace `GET /auth/me` para restaurar la sesión desde la cookie.
    - `logout()` hace `POST /auth/logout`.
    - `user` es un signal en memoria (se pierde al recargar).
-4. Interceptores (`front/src/app/app.config.ts`):
+4. CAPTCHA (`front/src/app/services/captcha.service.ts`):
+   - Pide el desafío, resuelve el PoW en `captcha.worker.ts` y cachea el
+     resultado en memoria hasta `expires_in - 5s`.
+   - `solve()` es single-flight: dos clics no generan dos desafíos.
+   - `captcha.sha256.ts` implementa SHA-256 propio y
+     `captcha.solver.ts` contiene el bucle de nonces. No hay dependencias
+     externas.
+5. Interceptores (`front/src/app/app.config.ts`):
    - `credentialsInterceptor`: añade `withCredentials: true` a **todas** las
      peticiones para que el navegador envíe la cookie.
    - `errorInterceptor`: ante `401` en endpoints protegidos (excepto
@@ -166,8 +206,12 @@ En cada request autenticada, `AuthMiddleware`:
 | Caso                                   | Respuesta                            |
 | -------------------------------------- | ------------------------------------ |
 | Faltan usuario o contraseña            | `400`                                |
+| Falta CAPTCHA                          | `400 captcha_required`               |
+| CAPTCHA inválido, expirado o reusado   | `400 captcha_failed`                 |
+| Honeypot relleno                       | `401 invalid credentials`            |
 | Credenciales inválidas                 | `401 invalid credentials`            |
 | Demasiados intentos de login           | `429 too_many_attempts` + `Retry-After` |
+| Demasiados desafíos desde una IP       | `429 too_many_attempts` + `Retry-After` |
 | Sin cookie en ruta protegida           | `401 not authenticated`              |
 | Token inválido/expirado                | `401 invalid token`                  |
 | Sesión revocada o jti ausente          | `401 session_expired`                |
@@ -183,9 +227,15 @@ En cada request autenticada, `AuthMiddleware`:
 | Backend  | `back/infrastructure/auth/jwt.go`                       |
 | Backend  | `back/infrastructure/auth/jwt_store.go`                 |
 | Backend  | `back/infrastructure/auth/crypt.go`                     |
+| Backend  | `back/infrastructure/auth/captcha.go`                   |
+| Backend  | `back/api/handlers/captcha.go`                          |
 | Backend  | `back/services/config.go`                               |
 | Frontend | `front/src/app/components/login/login.ts`               |
 | Frontend | `front/src/app/components/login/login.html`             |
+| Frontend | `front/src/app/services/captcha.service.ts`             |
+| Frontend | `front/src/app/services/captcha.worker.ts`              |
+| Frontend | `front/src/app/services/captcha.sha256.ts`              |
+| Frontend | `front/src/app/services/captcha.solver.ts`              |
 | Frontend | `front/src/app/components/change-password/change-password.ts` |
 | Frontend | `front/src/app/services/auth.service.ts`                |
 | Frontend | `front/src/app/guards/auth.guard.ts`                    |
@@ -205,6 +255,11 @@ JWT_LOAD_USER_ON_RENEW=true
 COOKIE_NAME=access_token_go
 COOKIE_SECURE=false
 CORS_ORIGIN=http://localhost:4200
+CAPTCHA_ENABLED=true
+CAPTCHA_SECRET=
+CAPTCHA_TTL_SECONDS=120
+CAPTCHA_DIFFICULTY_BITS=16
+CAPTCHA_MAX_DIFFICULTY_BITS=22
 ```
 
 ## Ver también
