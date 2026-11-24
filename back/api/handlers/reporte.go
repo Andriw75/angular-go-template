@@ -102,6 +102,8 @@ func (h *ReporteHandler) VentasCount(w http.ResponseWriter, r *http.Request) {
 func writeDownload(w http.ResponseWriter, data []byte, contentType, filename string) {
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store, max-age=0")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
 }
