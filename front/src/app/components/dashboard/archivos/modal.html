@@ -9,13 +9,13 @@
       <div class="field">
         <label>Visibilidad</label>
         <select [(ngModel)]="visibilidad">
-          <option value="publico">Publico - Accesible para todos</option>
-          <option value="autenticado">Autenticado - Solo usuarios logueados</option>
           <option value="propietario">Solo propietario - Solo tu puedes verlo</option>
+          <option value="autenticado">Autenticado - Solo usuarios logueados</option>
+          <option value="publico">Publico - Cualquiera con el enlace</option>
         </select>
         <span class="field-hint">
           @switch (visibilidad()) {
-            @case ('publico') { Cualquiera puede acceder sin iniciar sesion. }
+            @case ('publico') { Cualquiera con el enlace puede acceder sin iniciar sesion. }
             @case ('autenticado') { Se requiere estar logueado para acceder. }
             @case ('propietario') { Solo tu cuenta puede acceder al archivo. }
           }

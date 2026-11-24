@@ -87,6 +87,9 @@ func validateUploadContent(fh *multipart.FileHeader, ext string) error {
 		return err
 	}
 	detected := http.DetectContentType(head[:n])
+	if mediaType, _, err := mime.ParseMediaType(detected); err == nil {
+		detected = mediaType
+	}
 	if !allowed[detected] {
 		return fmt.Errorf("el contenido del archivo no coincide con la extensión %q", ext)
 	}
@@ -130,7 +133,13 @@ func (h *ArchivoHandler) List(w http.ResponseWriter, r *http.Request) {
 		offset = 0
 	}
 
-	archivos, hasMore, err := h.deps.ArchivoStore.List(r.Context(), offset, limit, q)
+	claims := GetClaims(r.Context())
+	if claims == nil {
+		writeJSONError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+
+	archivos, hasMore, err := h.deps.ArchivoStore.ListForUser(r.Context(), offset, limit, q, claims.UserID)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "error al listar archivos")
 		return
@@ -145,7 +154,12 @@ func (h *ArchivoHandler) List(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *ArchivoHandler) Count(w http.ResponseWriter, r *http.Request) {
-	total, err := h.deps.ArchivoStore.Count(r.Context(), r.URL.Query().Get("q"))
+	claims := GetClaims(r.Context())
+	if claims == nil {
+		writeJSONError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	total, err := h.deps.ArchivoStore.CountForUser(r.Context(), r.URL.Query().Get("q"), claims.UserID)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "error al contar archivos")
 		return
@@ -171,9 +185,14 @@ func (h *ArchivoHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	vis := domain.Visibilidad(r.FormValue("visibilidad"))
+	rawVis := strings.TrimSpace(r.FormValue("visibilidad"))
+	vis := domain.Visibilidad(rawVis)
+	if rawVis == "" {
+		vis = domain.VisibilidadPropietario
+	}
 	if !domain.IsValidVisibilidad(vis) {
-		vis = domain.VisibilidadPublico
+		writeJSONError(w, http.StatusBadRequest, "visibilidad invalida")
+		return
 	}
 
 	claims := GetClaims(r.Context())

@@ -20,7 +20,10 @@ const archivoColumns = `id, file_name, nombre, tipo, tamano, visibilidad, user_i
 
 func (s *ArchivoStore) Create(ctx context.Context, fileName, nombre, tipo string, tamano int64, visibilidad domain.Visibilidad, userID int64) (domain.Archivo, error) {
 	if visibilidad == "" {
-		visibilidad = domain.VisibilidadPublico
+		visibilidad = domain.VisibilidadPropietario
+	}
+	if !domain.IsValidVisibilidad(visibilidad) {
+		return domain.Archivo{}, domain.Validation("visibilidad invalida")
 	}
 
 	a := domain.Archivo{
@@ -99,6 +102,61 @@ func (s *ArchivoStore) List(ctx context.Context, offset, limit int, q string) ([
 
 func (s *ArchivoStore) Count(ctx context.Context, q string) (int, error) {
 	where, args := archivoWhere(q)
+	var total int
+	if err := s.db.QueryRowContext(ctx, s.db.rebind(`SELECT COUNT(*) FROM archivos`+where), args...).Scan(&total); err != nil {
+		return 0, err
+	}
+	return total, nil
+}
+
+func archivoWhereForUser(q string, userID int64) (string, []any) {
+	conds := []string{`(visibilidad <> ? OR user_id = ?)`}
+	args := []any{string(domain.VisibilidadPropietario), userID}
+	if q != "" {
+		like := "%" + strings.ToLower(q) + "%"
+		conds = append(conds, `(LOWER(nombre) LIKE ? OR LOWER(file_name) LIKE ?)`)
+		args = append(args, like, like)
+	}
+	return ` WHERE ` + strings.Join(conds, " AND "), args
+}
+
+// ListForUser oculta los archivos propietario de otros usuarios.
+func (s *ArchivoStore) ListForUser(ctx context.Context, offset, limit int, q string, userID int64) ([]domain.Archivo, bool, error) {
+	if offset < 0 {
+		offset = 0
+	}
+	if limit < 1 {
+		limit = 20
+	}
+
+	where, args := archivoWhereForUser(q, userID)
+	query := s.db.rebind(`SELECT ` + archivoColumns + ` FROM archivos` + where + ` ORDER BY creado_en DESC LIMIT ? OFFSET ?`)
+	args = append(args, limit+1, offset)
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+
+	var out []domain.Archivo
+	hasMore := false
+	for rows.Next() {
+		if len(out) == limit {
+			hasMore = true
+			break
+		}
+		a, err := scanArchivo(rows)
+		if err != nil {
+			return out, false, err
+		}
+		out = append(out, *a)
+	}
+	return out, hasMore, nil
+}
+
+func (s *ArchivoStore) CountForUser(ctx context.Context, q string, userID int64) (int, error) {
+	where, args := archivoWhereForUser(q, userID)
 	var total int
 	if err := s.db.QueryRowContext(ctx, s.db.rebind(`SELECT COUNT(*) FROM archivos`+where), args...).Scan(&total); err != nil {
 		return 0, err
