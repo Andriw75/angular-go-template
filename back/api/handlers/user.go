@@ -105,9 +105,15 @@ func (h *UserHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if h.deps.Config.JWTStoreEnabled &&
-		(input.Permisos != nil || input.Activo != nil || (input.Password != nil && *input.Password != "")) {
-		h.deps.JWTStore.RemoveUserTokens(id)
+	revoke := input.Permisos != nil || input.Activo != nil ||
+		input.MustChangePassword != nil || (input.Password != nil && *input.Password != "")
+	if revoke {
+		if h.deps.Config.JWTStoreEnabled {
+			h.deps.JWTStore.RemoveUserTokens(id)
+		}
+		if h.deps.SSEHub != nil {
+			h.deps.SSEHub.CloseUser(id)
+		}
 	}
 
 	updated, _ := h.deps.UserStore.FindByID(r.Context(), id)
@@ -134,6 +140,9 @@ func (h *UserHandler) Delete(w http.ResponseWriter, r *http.Request) {
 
 	if h.deps.Config.JWTStoreEnabled {
 		h.deps.JWTStore.RemoveUserTokens(id)
+	}
+	if h.deps.SSEHub != nil {
+		h.deps.SSEHub.CloseUser(id)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]string{"message": "user deleted"})

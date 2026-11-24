@@ -5,11 +5,13 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/joho/godotenv"
 )
 
 type Config struct {
+	AppEnv               string
 	ServerPort           string
 	DBType               string
 	DBHost               string
@@ -32,6 +34,8 @@ type Config struct {
 	XAccelRedirectPrefix string
 	ReportSyncTimeout    int
 	JobTTLMinutes        int
+	SSERevalidateSeconds int
+	SSEMaxMinutes        int
 
 	// Bootstrap del primer administrador. Si BootstrapAdminPassword está vacío
 	// no se crea ningún usuario automáticamente.
@@ -50,6 +54,7 @@ func LoadConfig() (*Config, error) {
 	_ = godotenv.Load()
 
 	cfg := &Config{
+		AppEnv:               getEnv("APP_ENV", "development"),
 		ServerPort:           getEnv("SERVER_PORT", ":8080"),
 		DBType:               getEnv("DB_TYPE", "sqlite"),
 		DBHost:               getEnv("DB_HOST", "localhost"),
@@ -72,6 +77,8 @@ func LoadConfig() (*Config, error) {
 		XAccelRedirectPrefix: getEnv("X_ACCEL_REDIRECT_PREFIX", ""),
 		ReportSyncTimeout:    getEnvInt("REPORT_SYNC_TIMEOUT_SECONDS", 60),
 		JobTTLMinutes:        getEnvInt("JOB_TTL_MINUTES", 30),
+		SSERevalidateSeconds: getEnvInt("SSE_REVALIDATE_SECONDS", 30),
+		SSEMaxMinutes:        getEnvInt("SSE_MAX_MINUTES", 30),
 
 		BootstrapAdminUsername: getEnv("BOOTSTRAP_ADMIN_USERNAME", "admin"),
 		BootstrapAdminPassword: getEnv("BOOTSTRAP_ADMIN_PASSWORD", ""),
@@ -113,6 +120,45 @@ func (c *Config) Validate() error {
 	}
 	if c.LoginBlockMinutes < 1 {
 		c.LoginBlockMinutes = 15
+	}
+	if c.SSERevalidateSeconds < 1 {
+		c.SSERevalidateSeconds = 30
+	}
+	if c.SSEMaxMinutes < 1 {
+		c.SSEMaxMinutes = 30
+	}
+	if c.JWTExpirationMin < 1 {
+		return fmt.Errorf("JWT_EXPIRATION_MINUTES debe ser mayor que cero")
+	}
+	if c.JWTRenewMin < 0 {
+		return fmt.Errorf("JWT_RENEW_MINUTES no puede ser negativo")
+	}
+	if c.CSRFCookieName == "" {
+		return fmt.Errorf("CSRF_COOKIE_NAME es obligatorio")
+	}
+
+	if strings.EqualFold(c.AppEnv, "production") {
+		if !c.CookieSecure {
+			return fmt.Errorf("COOKIE_SECURE debe ser true en produccion")
+		}
+		if !c.JWTStoreEnabled {
+			return fmt.Errorf("JWT_STORE_ENABLED debe ser true en produccion")
+		}
+		if !c.JWTLoadUserOnRenew {
+			return fmt.Errorf("JWT_LOAD_USER_ON_RENEW debe ser true en produccion")
+		}
+		if c.PublicDir == "" {
+			return fmt.Errorf("PUBLIC_DIR es obligatorio en produccion")
+		}
+		for _, origin := range strings.Split(c.CORSOrigin, ",") {
+			origin = strings.TrimSpace(origin)
+			if strings.HasPrefix(strings.ToLower(origin), "http://") {
+				return fmt.Errorf("CORS_ORIGIN debe usar https en produccion: %q", origin)
+			}
+		}
+		if c.DBType == "postgres" && c.DBSSLMode == "disable" {
+			return fmt.Errorf("DB_SSLMODE no puede ser disable en produccion con postgres")
+		}
 	}
 	return nil
 }
