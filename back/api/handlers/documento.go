@@ -3,14 +3,15 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"mime"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
+	"back/domain"
 	"back/domain/outputs"
 	"back/services"
 	"back/store"
@@ -126,14 +127,36 @@ func (h *DocumentoHandler) File(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusNotFound, "archivo not found")
 		return
 	}
-	path := filepath.Join(h.deps.Config.DocumentosDir(), selected.FileName)
-	if _, err := os.Stat(path); os.IsNotExist(err) {
+	if !safeFileName(selected.FileName) {
 		writeJSONError(w, http.StatusNotFound, "archivo no existe")
 		return
 	}
+
+	root, err := os.OpenRoot(h.deps.Config.DocumentosDir())
+	if err != nil {
+		writeJSONError(w, http.StatusNotFound, "archivo no existe")
+		return
+	}
+	defer root.Close()
+
+	file, err := root.Open(selected.FileName)
+	if err != nil {
+		writeJSONError(w, http.StatusNotFound, "archivo no existe")
+		return
+	}
+	defer file.Close()
+
+	info, err := file.Stat()
+	if err != nil {
+		writeJSONError(w, http.StatusNotFound, "archivo no existe")
+		return
+	}
+
 	w.Header().Set("Content-Type", selected.Mime)
-	w.Header().Set("Content-Disposition", "attachment; filename="+selected.FileName)
-	http.ServeFile(w, r, path)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": selected.FileName}))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store, max-age=0")
+	http.ServeContent(w, r, selected.FileName, info.ModTime(), file)
 }
 
 func (h *DocumentoHandler) Annul(w http.ResponseWriter, r *http.Request) {
@@ -165,6 +188,12 @@ func (h *DocumentoHandler) GenerateBuses(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	serie, err := services.NormalizeSerie(p.Serie, "BUS")
+	if err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
+	}
+	p.Serie = serie
 	claims := GetClaims(r.Context())
 	var userID int64
 	if claims != nil {
@@ -194,6 +223,14 @@ func (h *DocumentoHandler) GenerateVenta(w http.ResponseWriter, r *http.Request)
 	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
+	}
+	if p.Serie != "" {
+		serie, err := services.NormalizeSerie(p.Serie, "")
+		if err != nil {
+			writeError(w, r, domain.Validation(err.Error()))
+			return
+		}
+		p.Serie = serie
 	}
 	p.VentaID = id
 	claims := GetClaims(r.Context())

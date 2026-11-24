@@ -75,10 +75,12 @@ func documentHash(tipo string, params any) (hash string, paramsJSON string, err 
 	return hex.EncodeToString(sum[:]), string(b), nil
 }
 
-func normalizeBusesParams(p BusesDocumentParams) BusesDocumentParams {
-	if p.Serie == "" {
-		p.Serie = "BUS"
+func normalizeBusesParams(p BusesDocumentParams) (BusesDocumentParams, error) {
+	serie, err := NormalizeSerie(p.Serie, "BUS")
+	if err != nil {
+		return p, err
 	}
+	p.Serie = serie
 	if p.Plantilla == "" {
 		p.Plantilla = "buses-a4-p"
 	}
@@ -96,8 +98,7 @@ func normalizeBusesParams(p BusesDocumentParams) BusesDocumentParams {
 			p.Cantidad = MaxGeneratedBuses
 		}
 	}
-	p.Serie = strings.ToUpper(p.Serie)
-	return p
+	return p, nil
 }
 
 func (s *DocumentoService) busesReport(ctx context.Context, p BusesDocumentParams) outputs.ReporteBuses {
@@ -119,7 +120,11 @@ func normalizeVentaParams(p VentaDocumentParams) VentaDocumentParams {
 }
 
 func (s *DocumentoService) GenerateBuses(ctx context.Context, p BusesDocumentParams, userID int64, progress func(int)) (domain.Documento, bool, error) {
-	p = normalizeBusesParams(p)
+	normalized, err := normalizeBusesParams(p)
+	if err != nil {
+		return domain.Documento{}, false, domain.Validation(err.Error())
+	}
+	p = normalized
 	tipo := "reporte_buses"
 	hash, paramsJSON, err := documentHash(tipo, p)
 	if err != nil {
@@ -201,6 +206,10 @@ func (s *DocumentoService) GenerateVenta(ctx context.Context, p VentaDocumentPar
 	}
 	if p.Serie == "" {
 		p.Serie = venta.Serie
+	}
+	p.Serie, err = NormalizeSerie(p.Serie, "FAC")
+	if err != nil {
+		return domain.Documento{}, false, domain.Validation(err.Error())
 	}
 	tipo := "venta"
 	hash, paramsJSON, err := documentHash(tipo, p)
@@ -297,13 +306,34 @@ func (s *DocumentoService) writeFiles(codigo string, version int, pdfBytes, xlsx
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	pdfName := fmt.Sprintf("%s-v%d.pdf", codigo, version)
-	xlsxName := fmt.Sprintf("%s-v%d.xlsx", codigo, version)
-	if err := os.WriteFile(filepath.Join(dir, pdfName), pdfBytes, 0o644); err != nil {
+
+	root, err := os.OpenRoot(dir)
+	if err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(dir, xlsxName), xlsxBytes, 0o644); err != nil {
-		_ = os.Remove(filepath.Join(dir, pdfName))
+	defer root.Close()
+
+	pdfName := fmt.Sprintf("%s-v%d.pdf", codigo, version)
+	xlsxName := fmt.Sprintf("%s-v%d.xlsx", codigo, version)
+
+	write := func(name string, data []byte) error {
+		f, err := root.Create(name)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		if err := f.Chmod(0o644); err != nil {
+			return err
+		}
+		_, err = f.Write(data)
+		return err
+	}
+
+	if err := write(pdfName, pdfBytes); err != nil {
+		return nil, err
+	}
+	if err := write(xlsxName, xlsxBytes); err != nil {
+		_ = root.Remove(pdfName)
 		return nil, err
 	}
 	return []domain.DocumentoArchivo{
@@ -313,9 +343,29 @@ func (s *DocumentoService) writeFiles(codigo string, version int, pdfBytes, xlsx
 }
 
 func (s *DocumentoService) removeFiles(names []string) {
-	for _, name := range names {
-		_ = os.Remove(filepath.Join(s.cfg.DocumentosDir(), name))
+	dir := s.cfg.DocumentosDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return
 	}
+	defer root.Close()
+
+	for _, name := range names {
+		if !validDocumentName(name) {
+			continue
+		}
+		_ = root.Remove(name)
+	}
+}
+
+func validDocumentName(name string) bool {
+	if name == "" || name == "." || name == ".." {
+		return false
+	}
+	if strings.ContainsAny(name, `/\`) || strings.ContainsRune(name, 0) {
+		return false
+	}
+	return name == filepath.Base(name)
 }
 
 func ventaAnio(v *domain.Venta) int {
