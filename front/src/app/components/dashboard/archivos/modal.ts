@@ -26,7 +26,7 @@ export class ArchivoModalComponent {
   onClose = output<void>();
   onSaved = output<void>();
 
-  visibilidad = signal<Visibilidad>('publico');
+  visibilidad = signal<Visibilidad>('propietario');
   selectedFiles = signal<File[]>([]);
   uploading = signal(false);
   error = signal('');

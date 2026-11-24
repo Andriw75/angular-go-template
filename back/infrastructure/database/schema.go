@@ -100,7 +100,7 @@ func schema(d Dialect) []string {
 			nombre TEXT NOT NULL DEFAULT '',
 			tipo TEXT NOT NULL DEFAULT '',
 			tamano BIGINT NOT NULL DEFAULT 0,
-			visibilidad TEXT NOT NULL DEFAULT 'publico',
+			visibilidad TEXT NOT NULL DEFAULT 'propietario',
 			user_id BIGINT NOT NULL DEFAULT 0,
 			creado_en TEXT NOT NULL
 		)`, pk),

@@ -187,7 +187,7 @@ export class ArchivosListComponent {
   }
 
   openImage(item: EntityImage): void {
-    window.open(this.imageURL(item), '_blank');
+    window.open(this.imageURL(item), '_blank', 'noopener,noreferrer');
   }
 
   async deleteEntityImage(item: EntityImage): Promise<void> {
@@ -263,7 +263,19 @@ export class ArchivosListComponent {
     });
   }
 
-  onVisibilidadChange(archivo: Archivo, nuevaVis: Visibilidad): void {
+  async onVisibilidadChange(archivo: Archivo, nuevaVis: Visibilidad): Promise<void> {
+    if (nuevaVis === 'publico' && archivo.visibilidad !== 'publico') {
+      const ok = await this.confirm.confirm(
+        'Publicar archivo',
+        `"${archivo.nombre}" quedara accesible para cualquiera con el enlace, sin iniciar sesion. ¿Continuar?`,
+        'warning',
+      );
+      if (!ok) {
+        this.load();
+        return;
+      }
+    }
+
     this.service.updateVisibilidad(archivo.id, nuevaVis).subscribe({
       next: (updated) => {
         this.archivos.update(list => list.map(a => a.id === updated.id ? updated : a));
@@ -291,13 +303,14 @@ export class ArchivosListComponent {
     a.href = url;
     a.download = archivo.nombre;
     a.target = '_blank';
+    a.rel = 'noopener noreferrer';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
   }
 
   openArchivo(archivo: Archivo): void {
-    window.open(this.service.getURL(archivo), '_blank');
+    window.open(this.service.getURL(archivo), '_blank', 'noopener,noreferrer');
   }
 
   formatSize(bytes: number): string {
