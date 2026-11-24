@@ -8,8 +8,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"back/domain"
 	"back/domain/inputs"
 	"back/domain/outputs"
+	"back/services"
 	"back/store"
 )
 
@@ -77,6 +79,12 @@ func (h *VentaHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	serie, err := services.NormalizeSerie(input.Serie, "FAC")
+	if err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
+	}
+	input.Serie = serie
 
 	claims := GetClaims(r.Context())
 	var userID int64
@@ -103,6 +111,12 @@ func (h *VentaHandler) Update(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	serie, err := services.NormalizeSerie(input.Serie, "FAC")
+	if err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
+	}
+	input.Serie = serie
 	venta, err := h.deps.VentaStore.Update(r.Context(), id, input)
 	if err != nil {
 		writeError(w, r, err)
