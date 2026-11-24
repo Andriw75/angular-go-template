@@ -69,10 +69,11 @@ modificar el seed y reiniciar.
   `password`, `activo`, `permisos`, `must_change_password`). La contraseña solo
   se cambia si llega no vacía; un reset de admin vuelve a activar
   `must_change_password`.
-  - Si el update incluye `permisos`, `activo` o una contraseña nueva, ejecuta
-    `JWTStore.RemoveUserTokens(id)`. La siguiente petición del afectado recibe
-    `401 session_expired` y debe volver a iniciar sesión (ver
-    [logout.md](./logout.md) y [cambio-password.md](./cambio-password.md)).
+  - Si el update incluye `permisos`, `activo`, `must_change_password` o una
+    contraseña nueva, ejecuta `JWTStore.RemoveUserTokens(id)` y
+    `SSEHub.CloseUser(id)`. La siguiente petición del afectado recibe
+    `401 session_expired` y debe volver a iniciar sesión; su SSE se cierra
+    (ver [logout.md](./logout.md) y [cambio-password.md](./cambio-password.md)).
   - Un `id` inexistente responde `404 not_found`; el store devuelve un error de
     negocio y `writeError` lo traduce.
 - **Delete**: impide eliminarse a uno mismo (`claims.UserID == id` →

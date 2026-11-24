@@ -92,8 +92,9 @@ Pasos:
 7. `UserStore.UpdatePassword(user.ID, hash, false)` guarda el hash y limpia
    `must_change_password`.
 8. Si `JWT_STORE_ENABLED=true`, ejecuta `JWTStore.RemoveUserTokens(user.ID)`.
-9. Borra la cookie de sesión.
-10. Responde `200 {"message":"contraseña actualizada; inicia sesión de nuevo"}`.
+9. Cierra los streams SSE del usuario con `SSEHub.CloseUser(user.ID)`.
+10. Borra la cookie de sesión.
+11. Responde `200 {"message":"contraseña actualizada; inicia sesión de nuevo"}`.
 
 No se actualiza el JWT en caliente: el usuario debe volver a autenticarse. Eso
 evita que un token viejo conserve el flag o permisos anteriores.

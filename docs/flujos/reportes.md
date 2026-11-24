@@ -175,6 +175,10 @@ GET  /documentos/{id}/file?formato=pdf|xlsx
 POST /documentos/{id}/anular
 ```
 
+`serie` se valida contra `^[A-Z0-9][A-Z0-9_-]{0,11}$`; un valor inválido responde
+`422`. Los nombres de archivo se generan en el servidor y se escriben/leen bajo
+`DocumentosDir` con `os.Root`.
+
 El frontend hace polling cada 2 s y muestra el progreso. Los jobs son efímeros y
 compartidos para quien tenga el permiso `documentos` (igual que los documentos).
 Si el job expira o el proceso se reinicia, el job en memoria se pierde; el

@@ -40,7 +40,10 @@ Decisiones actuales:
 - `DB_PASSWORD` no tiene valor por defecto (`postgres` fue eliminado).
 - `DB_SSLMODE` es configurable: `disable` en local o servidores sin TLS;
   `require`/`verify-full` cuando el servidor lo soporte. **No se fuerza.**
-- En producción: `COOKIE_SECURE=true` y HTTPS.
+- `APP_ENV=production` activa validaciones estrictas al arrancar:
+  `COOKIE_SECURE=true`, `JWT_STORE_ENABLED=true`,
+  `JWT_LOAD_USER_ON_RENEW=true`, `PUBLIC_DIR` definido, `CORS_ORIGIN` solo
+  HTTPS y `DB_SSLMODE` distinto de `disable` si `DB_TYPE=postgres`.
 - No imprimir secretos en logs ni respuestas.
 
 ---
@@ -109,6 +112,8 @@ por usuario sigue protegiendo.
   nombre original solo se guarda como metadato.
 - `safeFileName` rechaza `..`, separadores y bytes nulos, incluso para filas
   antiguas de la BD.
+- La visibilidad es **fail-closed**: si falta se usa `propietario`; un valor
+  inválido responde `400`. El listado oculta los `propietario` de otros usuarios.
 - Documentos se sirven con `Content-Disposition: attachment` y
   `X-Content-Type-Options: nosniff`.
 - nginx bloquea `/template/archivos`; solo Go sirve archivos privados.
@@ -137,6 +142,10 @@ strings (no fórmulas), la protección se mantiene para futuros exports CSV.
   supera 1024 tokens.
 - `OptionalAuthMiddleware` (imágenes y archivos) también valida el `jti`, así
   que un token revocado no accede a recursos `autenticado`/`propietario`.
+- Los streams SSE guardan `userID`, `jti` y expiración. Se cierran al logout
+  (por `jti`) y al cambiar permisos, estado, contraseña o borrar el usuario
+  (por `userID`). Además se revalidan cada `SSE_REVALIDATE_SECONDS` y tienen
+  una vida máxima de `SSE_MAX_MINUTES`.
 - Limitación: el store es por proceso. Con varias instancias hace falta un store
   compartido (BD/Redis) para revocación global. Reiniciar invalida las sesiones;
   es una decisión de seguridad deliberada.
@@ -167,6 +176,9 @@ de larga duración, usar `http.NewResponseController(w).SetWriteDeadline`.
   5 min en archivos. `/sse` y `/lab` quedan sin timeout por ser largos.
 - CORS por allowlist (`CORS_ORIGIN` admite lista separada por comas), con
   `Vary: Origin` y sin reflejar orígenes no configurados.
+- Logging: el logger de peticiones registra solo el path, nunca la query string,
+  para no almacenar búsquedas con PII.
+- Respuestas JSON y descargas sensibles llevan `Cache-Control: no-store`.
 
 ---
 
@@ -225,8 +237,11 @@ de larga duración, usar `http.NewResponseController(w).SetWriteDeadline`.
 ## 13. Checklist antes de desplegar
 
 - [ ] `JWT_SECRET` generado y de 32+ caracteres.
+- [ ] `APP_ENV=production` con `COOKIE_SECURE`, JWT store/load y TLS de BD.
 - [ ] Sin `BOOTSTRAP_ADMIN_PASSWORD` en producción después del primer login.
 - [ ] `COOKIE_SECURE=true` y HTTPS/HSTS activos.
+- [ ] Un usuario inactivo no puede iniciar sesión y un cambio de permisos
+      revoca su sesión y cierra su SSE.
 - [ ] `npm audit --omit=dev` y `govulncheck ./...` limpios.
 - [ ] Revisar que Dependabot no tenga alertas abiertas de JWT/dependencias.
 - [ ] `limit_req` de login probado (429 tras 5 intentos).

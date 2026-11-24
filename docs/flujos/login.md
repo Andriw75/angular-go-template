@@ -33,13 +33,15 @@ Usuario            LoginComponent        AuthService             API Go
 
 1. Ruta: `POST /auth/token` (`back/api/router.go`), sin autenticación previa.
 2. Handler `AuthHandler.Token` (`back/api/handlers/auth.go`):
-   - Lee `username` y `password` con `r.FormValue` (el frontend envía
-     `application/x-www-form-urlencoded`).
+   - Lee `username` y `password` con `r.PostFormValue` (el frontend envía
+     `application/x-www-form-urlencoded`); las credenciales en la query se
+     rechazan para no dejarlas en logs.
    - Si falta alguno, responde `400`.
    - Valida credenciales con `UserStore.IsValidPassword`:
      - Busca el usuario por `username`.
      - Compara con `bcrypt.CompareHashAndPassword`.
-     - Si falla, responde `401 {"error":"invalid credentials"}`.
+     - Si el usuario no existe, la contraseña no coincide o `activo=false`,
+       responde `401 {"error":"invalid credentials"}`.
    - Genera el JWT con `JWTManager.Generate`.
    - Escribe la cookie y responde `200` con `UserResponse`
      (`id`, `username`, `email`, `activo`, `permisos`, `must_change_password`);
