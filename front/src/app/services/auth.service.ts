@@ -3,6 +3,12 @@ import { Injectable, inject, signal } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import type { UserResponse } from '../models/auth';
+import type { CaptchaSolution } from './captcha.service';
+
+export interface LoginExtras {
+  captcha?: CaptchaSolution | null;
+  honeypot?: string;
+}
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -15,10 +21,17 @@ export class AuthService {
     return this.http.get<UserResponse>(`${this.api}/auth/me`);
   }
 
-  login(username: string, password: string): Observable<UserResponse> {
+  login(username: string, password: string, extras: LoginExtras = {}): Observable<UserResponse> {
     const body = new URLSearchParams();
     body.set('username', username);
     body.set('password', password);
+    if (extras.captcha) {
+      body.set('captcha_token', extras.captcha.token);
+      body.set('captcha_nonce', extras.captcha.nonce);
+    }
+    if (extras.honeypot) {
+      body.set('website', extras.honeypot);
+    }
     return this.http.post<UserResponse>(`${this.api}/auth/token`, body.toString(), {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     });

@@ -14,6 +14,7 @@ type Dependencies struct {
 	CryptManager     *auth.CryptManager
 	JWTStore         auth.TokenStore
 	LoginLimiter     auth.AttemptLimiter
+	CaptchaManager   *auth.CaptchaManager
 	UserStore        store.UserStore
 	PermisoStore     store.PermisoStore
 	BusStore         store.BusStore

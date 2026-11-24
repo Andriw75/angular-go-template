@@ -37,6 +37,12 @@ func main() {
 		time.Duration(cfg.LoginWindowMinutes)*time.Minute,
 		time.Duration(cfg.LoginBlockMinutes)*time.Minute,
 	)
+	captchaManager := auth.NewCaptchaManager(
+		cfg.CaptchaSecret,
+		time.Duration(cfg.CaptchaTTLSeconds)*time.Second,
+		cfg.CaptchaDifficultyBits,
+		cfg.CaptchaMaxDifficultyBits,
+	)
 
 	if cfg.JWTStoreEnabled {
 		jwtManager.Store = jwtStore
@@ -73,6 +79,7 @@ func main() {
 		CryptManager:     cryptManager,
 		JWTStore:         jwtStore,
 		LoginLimiter:     loginLimiter,
+		CaptchaManager:   captchaManager,
 		UserStore:        database.NewUserStore(db, cryptManager),
 		PermisoStore:     database.NewPermisoStore(db),
 		BusStore:         database.NewBusStore(db),

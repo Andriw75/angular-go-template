@@ -195,6 +195,38 @@ func (h *AuthHandler) Token(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Honeypot: un humano no ve este campo; si llega con valor, es un bot.
+	if strings.TrimSpace(r.PostFormValue("website")) != "" {
+		if h.deps.LoginLimiter != nil {
+			h.deps.LoginLimiter.Fail(key)
+		}
+		writeJSONError(w, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+
+	if h.deps.Config.CaptchaEnabled {
+		if h.deps.CaptchaManager == nil {
+			writeJSONError(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		captchaToken := r.PostFormValue("captcha_token")
+		captchaNonce := r.PostFormValue("captcha_nonce")
+		if captchaToken == "" || captchaNonce == "" {
+			if h.deps.LoginLimiter != nil {
+				h.deps.LoginLimiter.Fail(key)
+			}
+			writeJSONErrorCode(w, http.StatusBadRequest, "captcha_required", "verificación anti-bot requerida")
+			return
+		}
+		if err := h.deps.CaptchaManager.Verify(captchaToken, captchaNonce, r.UserAgent()); err != nil {
+			if h.deps.LoginLimiter != nil {
+				h.deps.LoginLimiter.Fail(key)
+			}
+			writeJSONErrorCode(w, http.StatusBadRequest, "captcha_failed", "no se pudo verificar la solicitud; intenta de nuevo")
+			return
+		}
+	}
+
 	user, ok := h.deps.UserStore.IsValidPassword(r.Context(), h.deps.CryptManager, username, password)
 	if !ok || user == nil || !user.Activo {
 		if h.deps.LoginLimiter != nil {
