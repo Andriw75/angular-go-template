@@ -84,6 +84,9 @@ func (s *DocumentoStore) loadArchivos(ctx context.Context, docID int64) ([]domai
 		a.CreadoEn = parseTime(creado)
 		out = append(out, a)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -104,6 +107,9 @@ func (s *DocumentoStore) loadEventos(ctx context.Context, docID int64) ([]domain
 		}
 		e.CreadoEn = parseTime(creado)
 		out = append(out, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

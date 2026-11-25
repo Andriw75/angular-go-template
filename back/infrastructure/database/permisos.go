@@ -30,6 +30,9 @@ func (s *PermisoStore) FindAll(ctx context.Context) []domain.Permission {
 		}
 		out = append(out, p)
 	}
+	if err := rows.Err(); err != nil {
+		return nil
+	}
 	return out
 }
 
