@@ -173,6 +173,20 @@ func clientIP(r *http.Request) string {
 	return r.RemoteAddr
 }
 
+// allowCaptchaFailure limita por IP los fallos de honeypot/CAPTCHA sin contar
+// contra el límite de contraseña de un usuario concreto.
+func (h *AuthHandler) allowCaptchaFailure(w http.ResponseWriter, ip string) bool {
+	if h.deps.CaptchaFailureLimiter == nil {
+		return true
+	}
+	allowed, retry := h.deps.CaptchaFailureLimiter.Allow("captcha-fail|" + ip)
+	if !allowed {
+		writeRetryAfter(w, retry, "demasiados fallos de verificación; intenta más tarde")
+		return false
+	}
+	return true
+}
+
 func (h *AuthHandler) Token(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	// PostFormValue evita leer credenciales de la query string, que terminaria
@@ -185,20 +199,27 @@ func (h *AuthHandler) Token(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	key := auth.LoginKey(clientIP(r), username)
+	ip := clientIP(r)
+	key := auth.LoginKey(ip, username)
+
+	// Límite global por IP: frena credential stuffing repartido entre usuarios.
+	if h.deps.LoginIPLimiter != nil {
+		if allowed, retry := h.deps.LoginIPLimiter.Allow("login|" + ip); !allowed {
+			writeRetryAfter(w, retry, "demasiados intentos desde esta IP; intenta más tarde")
+			return
+		}
+	}
 	if h.deps.LoginLimiter != nil {
 		if allowed, retry := h.deps.LoginLimiter.Allowed(key); !allowed {
-			seconds := int(retry.Seconds()) + 1
-			w.Header().Set("Retry-After", strconv.Itoa(seconds))
-			writeJSONErrorCode(w, http.StatusTooManyRequests, "too_many_attempts", "demasiados intentos; intenta más tarde")
+			writeRetryAfter(w, retry, "demasiados intentos; intenta más tarde")
 			return
 		}
 	}
 
 	// Honeypot: un humano no ve este campo; si llega con valor, es un bot.
 	if strings.TrimSpace(r.PostFormValue("website")) != "" {
-		if h.deps.LoginLimiter != nil {
-			h.deps.LoginLimiter.Fail(key)
+		if !h.allowCaptchaFailure(w, ip) {
+			return
 		}
 		writeJSONError(w, http.StatusUnauthorized, "invalid credentials")
 		return
@@ -211,16 +232,17 @@ func (h *AuthHandler) Token(w http.ResponseWriter, r *http.Request) {
 		}
 		captchaToken := r.PostFormValue("captcha_token")
 		captchaNonce := r.PostFormValue("captcha_nonce")
-		if captchaToken == "" || captchaNonce == "" {
-			if h.deps.LoginLimiter != nil {
-				h.deps.LoginLimiter.Fail(key)
+		captchaAnswer := r.PostFormValue("captcha_answer")
+		if captchaToken == "" || captchaNonce == "" || captchaAnswer == "" {
+			if !h.allowCaptchaFailure(w, ip) {
+				return
 			}
 			writeJSONErrorCode(w, http.StatusBadRequest, "captcha_required", "verificación anti-bot requerida")
 			return
 		}
-		if err := h.deps.CaptchaManager.Verify(captchaToken, captchaNonce, r.UserAgent()); err != nil {
-			if h.deps.LoginLimiter != nil {
-				h.deps.LoginLimiter.Fail(key)
+		if err := h.deps.CaptchaManager.Verify(captchaToken, captchaNonce, captchaAnswer, r.UserAgent()); err != nil {
+			if !h.allowCaptchaFailure(w, ip) {
+				return
 			}
 			writeJSONErrorCode(w, http.StatusBadRequest, "captcha_failed", "no se pudo verificar la solicitud; intenta de nuevo")
 			return

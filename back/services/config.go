@@ -45,6 +45,13 @@ type Config struct {
 	CaptchaDifficultyBits    int
 	CaptchaMaxDifficultyBits int
 
+	CaptchaChallengePerMinute int
+	CaptchaChallengeBurst     int
+	CaptchaFailurePerMinute   int
+	CaptchaFailureBurst       int
+	LoginIPPerMinute          int
+	LoginIPBurst              int
+
 	// Bootstrap del primer administrador. Si BootstrapAdminPassword está vacío
 	// no se crea ningún usuario automáticamente.
 	BootstrapAdminUsername string
@@ -88,11 +95,20 @@ func LoadConfig() (*Config, error) {
 		SSERevalidateSeconds: getEnvInt("SSE_REVALIDATE_SECONDS", 30),
 		SSEMaxMinutes:        getEnvInt("SSE_MAX_MINUTES", 30),
 
-		CaptchaEnabled:           getEnvBool("CAPTCHA_ENABLED", true),
+		// USE_CAPTCHA es el interruptor principal y no depende de APP_ENV.
+		// CAPTCHA_ENABLED se mantiene como alias de compatibilidad.
+		CaptchaEnabled:           getEnvBool("USE_CAPTCHA", getEnvBool("CAPTCHA_ENABLED", true)),
 		CaptchaSecret:            getEnv("CAPTCHA_SECRET", ""),
 		CaptchaTTLSeconds:        getEnvInt("CAPTCHA_TTL_SECONDS", 120),
 		CaptchaDifficultyBits:    getEnvInt("CAPTCHA_DIFFICULTY_BITS", 16),
 		CaptchaMaxDifficultyBits: getEnvInt("CAPTCHA_MAX_DIFFICULTY_BITS", 22),
+
+		CaptchaChallengePerMinute: getEnvInt("CAPTCHA_CHALLENGE_PER_MINUTE", 20),
+		CaptchaChallengeBurst:     getEnvInt("CAPTCHA_CHALLENGE_BURST", 10),
+		CaptchaFailurePerMinute:   getEnvInt("CAPTCHA_FAILURE_PER_MINUTE", 6),
+		CaptchaFailureBurst:       getEnvInt("CAPTCHA_FAILURE_BURST", 6),
+		LoginIPPerMinute:          getEnvInt("LOGIN_IP_PER_MINUTE", 12),
+		LoginIPBurst:              getEnvInt("LOGIN_IP_BURST", 12),
 
 		BootstrapAdminUsername: getEnv("BOOTSTRAP_ADMIN_USERNAME", "admin"),
 		BootstrapAdminPassword: getEnv("BOOTSTRAP_ADMIN_PASSWORD", ""),
@@ -172,6 +188,24 @@ func (c *Config) Validate() error {
 	if c.CaptchaMaxDifficultyBits > 24 {
 		c.CaptchaMaxDifficultyBits = 24
 	}
+	if c.CaptchaChallengePerMinute < 1 {
+		c.CaptchaChallengePerMinute = 20
+	}
+	if c.CaptchaChallengeBurst < 1 {
+		c.CaptchaChallengeBurst = 10
+	}
+	if c.CaptchaFailurePerMinute < 1 {
+		c.CaptchaFailurePerMinute = 6
+	}
+	if c.CaptchaFailureBurst < 1 {
+		c.CaptchaFailureBurst = 6
+	}
+	if c.LoginIPPerMinute < 1 {
+		c.LoginIPPerMinute = 12
+	}
+	if c.LoginIPBurst < 1 {
+		c.LoginIPBurst = 12
+	}
 	if c.CaptchaEnabled {
 		if c.CaptchaSecret == "" {
 			sum := sha256.Sum256([]byte("captcha:" + c.JWTSecret))
@@ -185,9 +219,6 @@ func (c *Config) Validate() error {
 	if strings.EqualFold(c.AppEnv, "production") {
 		if !c.CookieSecure {
 			return fmt.Errorf("COOKIE_SECURE debe ser true en produccion")
-		}
-		if !c.CaptchaEnabled {
-			return fmt.Errorf("CAPTCHA_ENABLED debe ser true en produccion")
 		}
 		if !c.JWTStoreEnabled {
 			return fmt.Errorf("JWT_STORE_ENABLED debe ser true en produccion")

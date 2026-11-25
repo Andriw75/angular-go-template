@@ -9,25 +9,27 @@ import (
 )
 
 type Dependencies struct {
-	Config           *services.Config
-	JWTManager       *auth.JWTManager
-	CryptManager     *auth.CryptManager
-	JWTStore         auth.TokenStore
-	LoginLimiter     auth.AttemptLimiter
-	CaptchaManager   *auth.CaptchaManager
-	UserStore        store.UserStore
-	PermisoStore     store.PermisoStore
-	BusStore         store.BusStore
-	MensajeStore     store.MensajeStore
-	ActivosStore     *cache.ActivosStore
-	CategoriaStore   store.CategoriaStore
-	ProductoStore    store.ProductoStore
-	ImagenStore      store.ImagenStore
-	ArchivoStore     store.ArchivoStore
-	VentaStore       store.VentaStore
-	DocumentoStore   store.DocumentoStore
-	Storage          *storage.Storage
-	SSEHub           *SSEHub
-	InstalacionStore store.InstalacionStore
-	SlowQueryStore   store.SlowQueryStore
+	Config                *services.Config
+	JWTManager            *auth.JWTManager
+	CryptManager          *auth.CryptManager
+	JWTStore              auth.TokenStore
+	LoginLimiter          auth.AttemptLimiter
+	LoginIPLimiter        *auth.RateLimiter
+	CaptchaManager        auth.CaptchaService
+	CaptchaFailureLimiter *auth.RateLimiter
+	UserStore             store.UserStore
+	PermisoStore          store.PermisoStore
+	BusStore              store.BusStore
+	MensajeStore          store.MensajeStore
+	ActivosStore          *cache.ActivosStore
+	CategoriaStore        store.CategoriaStore
+	ProductoStore         store.ProductoStore
+	ImagenStore           store.ImagenStore
+	ArchivoStore          store.ArchivoStore
+	VentaStore            store.VentaStore
+	DocumentoStore        store.DocumentoStore
+	Storage               *storage.Storage
+	SSEHub                *SSEHub
+	InstalacionStore      store.InstalacionStore
+	SlowQueryStore        store.SlowQueryStore
 }

@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"net/http"
-	"strconv"
 )
 
 type CaptchaHandler struct {
@@ -13,8 +12,15 @@ func NewCaptchaHandler(deps *Dependencies) *CaptchaHandler {
 	return &CaptchaHandler{deps: deps}
 }
 
-// Challenge entrega un desafio proof-of-work firmado. El cliente lo resuelve
-// en segundo plano; no hay imagen ni interaccion del usuario.
+// Status indica si el CAPTCHA esta activo. El frontend lo usa para mostrar u
+// ocultar el widget sin depender de APP_ENV.
+func (h *CaptchaHandler) Status(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store, max-age=0")
+	writeJSON(w, http.StatusOK, map[string]any{"enabled": h.deps.Config.CaptchaEnabled})
+}
+
+// Challenge entrega un desafio firmado con proof-of-work y una imagen visual.
+// El cliente resuelve el PoW y el usuario transcribe el codigo de la imagen.
 func (h *CaptchaHandler) Challenge(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store, max-age=0")
 
@@ -29,22 +35,15 @@ func (h *CaptchaHandler) Challenge(w http.ResponseWriter, r *http.Request) {
 
 	ip := clientIP(r)
 	if allowed, retry := h.deps.CaptchaManager.AllowChallenge(ip); !allowed {
-		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
-		writeJSONErrorCode(w, http.StatusTooManyRequests, "too_many_attempts", "demasiadas solicitudes; intenta mas tarde")
+		writeRetryAfter(w, retry, "demasiadas solicitudes; intenta mas tarde")
 		return
 	}
 
-	token, challenge, difficulty, expiresIn, err := h.deps.CaptchaManager.Challenge(ip, r.UserAgent())
+	challenge, err := h.deps.CaptchaManager.Challenge(ip, r.UserAgent())
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "captcha no disponible")
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"enabled":    true,
-		"token":      token,
-		"challenge":  challenge,
-		"difficulty": difficulty,
-		"expires_in": expiresIn,
-	})
+	writeJSON(w, http.StatusOK, challenge)
 }

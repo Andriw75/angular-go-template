@@ -124,3 +124,112 @@
   height: 1px;
   overflow: hidden;
 }
+
+.captchaCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+}
+
+.captchaCard--error {
+  border-color: #dc2626;
+}
+
+.captchaCard__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.captchaRefresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 0.2s, color 0.2s;
+}
+
+.captchaRefresh:hover:not(:disabled) {
+  border-color: var(--secondaryWeak);
+  color: var(--secondary);
+}
+
+.captchaRefresh:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.captchaImage {
+  display: block;
+  width: 100%;
+  max-width: 260px;
+  height: auto;
+  margin: 0 auto;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #fff;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.captchaPlaceholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 260px;
+  height: 90px;
+  margin: 0 auto;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  color: var(--text-muted);
+  font-size: 13px;
+  background: #fff;
+}
+
+.captchaInput {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  outline: none;
+  background: var(--bg-card);
+  color: var(--text);
+  font-size: 16px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  transition: border-color 0.2s;
+}
+
+.captchaInput:focus {
+  border-color: var(--secondaryWeak);
+}
+
+.captchaInput:disabled {
+  background: var(--bg);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.captchaHint {
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+}

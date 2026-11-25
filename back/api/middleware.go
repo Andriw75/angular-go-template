@@ -83,7 +83,7 @@ func corsMiddleware(origins string) func(http.Handler) http.Handler {
 				h.Set("Access-Control-Allow-Credentials", "true")
 				h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, PATCH, OPTIONS")
 				h.Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, X-CSRF-Token")
-				h.Set("Access-Control-Expose-Headers", "X-Session-Expires-In")
+				h.Set("Access-Control-Expose-Headers", "X-Session-Expires-In, Retry-After")
 				h.Set("Access-Control-Max-Age", "600")
 			}
 

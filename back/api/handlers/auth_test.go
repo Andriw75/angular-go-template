@@ -3,9 +3,7 @@ package handlers
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -304,34 +302,26 @@ func TestSSERevalidateAcceptsActiveUser(t *testing.T) {
 	}
 }
 
-func solveCaptchaForTest(t *testing.T, challenge string, difficulty int) string {
-	t.Helper()
-	for i := 0; i < 1_000_000; i++ {
-		nonce := fmt.Sprintf("%x", i)
-		sum := sha256.Sum256([]byte(challenge + ":" + nonce))
-		ok := true
-		full := difficulty / 8
-		for j := 0; j < full; j++ {
-			if sum[j] != 0 {
-				ok = false
-				break
-			}
-		}
-		if ok && difficulty%8 != 0 {
-			ok = sum[full]>>(8-difficulty%8) == 0
-		}
-		if ok {
-			return nonce
-		}
-	}
-	t.Fatal("no se encontro nonce")
-	return ""
+type fakeCaptchaService struct {
+	verifyErr error
 }
 
-func enableCaptcha(handler *AuthHandler) *auth.CaptchaManager {
-	manager := auth.NewCaptchaManager("test-captcha-secret-with-32-chars!!", time.Minute, 8, 12)
+func (f *fakeCaptchaService) AllowChallenge(string) (bool, time.Duration) {
+	return true, 0
+}
+
+func (f *fakeCaptchaService) Challenge(string, string) (*auth.CaptchaChallenge, error) {
+	return &auth.CaptchaChallenge{Enabled: true, Token: "token", Challenge: "challenge"}, nil
+}
+
+func (f *fakeCaptchaService) Verify(string, string, string, string) error {
+	return f.verifyErr
+}
+
+func enableCaptcha(handler *AuthHandler) *fakeCaptchaService {
+	fake := &fakeCaptchaService{}
 	handler.deps.Config.CaptchaEnabled = true
-	handler.deps.CaptchaManager = manager
+	handler.deps.CaptchaManager = fake
 	handler.deps.UserStore = &fakeUserStore{user: &domain.User{
 		ID:       1,
 		Username: "active",
@@ -339,9 +329,8 @@ func enableCaptcha(handler *AuthHandler) *auth.CaptchaManager {
 		Activo:   true,
 	}}
 	handler.deps.CryptManager = auth.NewCryptManager()
-	return manager
+	return fake
 }
-
 func TestTokenRequiresCaptchaWhenEnabled(t *testing.T) {
 	handler, _, _ := newTestAuthHandler(t)
 	enableCaptcha(handler)
@@ -361,15 +350,9 @@ func TestTokenRequiresCaptchaWhenEnabled(t *testing.T) {
 
 func TestTokenAcceptsValidCaptcha(t *testing.T) {
 	handler, _, _ := newTestAuthHandler(t)
-	manager := enableCaptcha(handler)
+	enableCaptcha(handler)
 
-	token, challenge, difficulty, _, err := manager.Challenge("192.0.2.1", "test-agent")
-	if err != nil {
-		t.Fatalf("challenge: %v", err)
-	}
-	nonce := solveCaptchaForTest(t, challenge, difficulty)
-
-	body := "username=active&password=whatever&captcha_token=" + token + "&captcha_nonce=" + nonce
+	body := "username=active&password=whatever&captcha_token=token&captcha_nonce=0000&captcha_answer=ABCDE"
 	req := httptest.NewRequest(http.MethodPost, "/auth/token", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("User-Agent", "test-agent")
@@ -381,6 +364,26 @@ func TestTokenAcceptsValidCaptcha(t *testing.T) {
 	}
 	if len(rec.Result().Cookies()) == 0 {
 		t.Fatal("se esperaba cookie de sesion")
+	}
+}
+
+func TestTokenRejectsInvalidCaptcha(t *testing.T) {
+	handler, _, _ := newTestAuthHandler(t)
+	fake := enableCaptcha(handler)
+	fake.verifyErr = auth.ErrCaptchaInvalid
+
+	body := "username=active&password=whatever&captcha_token=token&captcha_nonce=0000&captcha_answer=WRONG"
+	req := httptest.NewRequest(http.MethodPost, "/auth/token", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("User-Agent", "test-agent")
+	rec := httptest.NewRecorder()
+	handler.Token(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "captcha_failed") {
+		t.Fatalf("respuesta = %s, se esperaba captcha_failed", rec.Body.String())
 	}
 }
 
@@ -397,5 +400,75 @@ func TestTokenRejectsBotHoneypot(t *testing.T) {
 
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, se esperaba 401", rec.Code)
+	}
+}
+
+func TestTokenWithoutCaptchaWhenDisabled(t *testing.T) {
+	handler, _, _ := newTestAuthHandler(t)
+	handler.deps.Config.CaptchaEnabled = false
+	handler.deps.UserStore = &fakeUserStore{user: &domain.User{
+		ID:       1,
+		Username: "active",
+		Email:    "active@example.com",
+		Activo:   true,
+	}}
+	handler.deps.CryptManager = auth.NewCryptManager()
+
+	req := httptest.NewRequest(http.MethodPost, "/auth/token", strings.NewReader("username=active&password=whatever"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	handler.Token(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestTokenLimitsCaptchaFailuresByIP(t *testing.T) {
+	handler, _, _ := newTestAuthHandler(t)
+	fake := enableCaptcha(handler)
+	fake.verifyErr = auth.ErrCaptchaInvalid
+	handler.deps.CaptchaFailureLimiter = auth.NewRateLimiter(6, 6)
+
+	body := "username=active&password=whatever&captcha_token=token&captcha_nonce=0000&captcha_answer=WRONG"
+	for i := 0; i < 6; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/auth/token", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		handler.Token(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("intento %d: status = %d", i+1, rec.Code)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/auth/token", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	handler.Token(rec, req)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("status = %d, se esperaba 429", rec.Code)
+	}
+}
+
+func TestTokenLimitsLoginAttemptsByIP(t *testing.T) {
+	handler, _, _ := newTestAuthHandler(t)
+	enableCaptcha(handler)
+	handler.deps.LoginIPLimiter = auth.NewRateLimiter(60, 1)
+
+	body := "username=active&password=whatever&captcha_token=token&captcha_nonce=0000&captcha_answer=ABCDE"
+	req := httptest.NewRequest(http.MethodPost, "/auth/token", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	handler.Token(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("primer intento: status = %d", rec.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/auth/token", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec = httptest.NewRecorder()
+	handler.Token(rec, req)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("segundo intento: status = %d, se esperaba 429", rec.Code)
 	}
 }
