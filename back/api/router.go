@@ -40,6 +40,7 @@ func NewRouter(deps *handlers.Dependencies) chi.Router {
 
 	r.Route("/auth", func(r chi.Router) {
 		r.Use(middleware.Timeout(30 * time.Second))
+		r.Get("/captcha/status", captchaHandler.Status)
 		r.Get("/captcha", captchaHandler.Challenge)
 		r.Post("/token", authHandler.Token)
 		r.Group(func(r chi.Router) {

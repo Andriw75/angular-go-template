@@ -28,6 +28,7 @@ export class AuthService {
     if (extras.captcha) {
       body.set('captcha_token', extras.captcha.token);
       body.set('captcha_nonce', extras.captcha.nonce);
+      body.set('captcha_answer', extras.captcha.answer);
     }
     if (extras.honeypot) {
       body.set('website', extras.honeypot);

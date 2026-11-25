@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -16,14 +17,13 @@ import (
 )
 
 const (
-	captchaVersion         = "v1"
-	captchaPurposeLogin    = "login"
-	captchaTokenMaxBytes   = 4 << 10
-	captchaUsedMaxEntries  = 4096
-	captchaRateMax         = 60
-	captchaRateWindow      = 5 * time.Minute
-	captchaRateBlock       = 5 * time.Minute
-	captchaDifficultyLimit = 24
+	captchaVersion            = "v1"
+	captchaPurposeLogin       = "login"
+	captchaTokenMaxBytes      = 4 << 10
+	captchaUsedMaxEntries     = 4096
+	captchaDifficultyWindow   = 5 * time.Minute
+	captchaDifficultyLimit    = 24
+	captchaVisualMaxAnswerLen = 8
 )
 
 var (
@@ -48,6 +48,11 @@ type captchaStat struct {
 	first time.Time
 }
 
+type captchaVisual struct {
+	answer  string
+	expires time.Time
+}
+
 // CaptchaManager emite y verifica desafios proof-of-work firmados. El registro
 // de tokens usados vive en memoria y se limpia por expiracion; con varias
 // instancias habria que moverlo a un store compartido para evitar replay entre
@@ -57,15 +62,16 @@ type CaptchaManager struct {
 	ttl           time.Duration
 	difficulty    int
 	maxDifficulty int
-	issueLimiter  *LoginLimiter
+	issueLimiter  *RateLimiter
 
 	mu        sync.Mutex
 	used      map[string]time.Time
+	visuals   map[string]captchaVisual
 	stats     map[string]*captchaStat
 	lastPrune time.Time
 }
 
-func NewCaptchaManager(secret string, ttl time.Duration, difficulty, maxDifficulty int) *CaptchaManager {
+func NewCaptchaManager(secret string, ttl time.Duration, difficulty, maxDifficulty, challengePerMinute, challengeBurst int) *CaptchaManager {
 	if ttl <= 0 {
 		ttl = 2 * time.Minute
 	}
@@ -84,34 +90,43 @@ func NewCaptchaManager(secret string, ttl time.Duration, difficulty, maxDifficul
 		ttl:           ttl,
 		difficulty:    difficulty,
 		maxDifficulty: maxDifficulty,
-		issueLimiter:  NewLoginLimiter(captchaRateMax, captchaRateWindow, captchaRateBlock),
+		issueLimiter:  NewRateLimiter(challengePerMinute, challengeBurst),
 		used:          make(map[string]time.Time),
+		visuals:       make(map[string]captchaVisual),
 		stats:         make(map[string]*captchaStat),
 	}
 }
 
 // AllowChallenge aplica un limite por IP a la emision de desafios.
 func (m *CaptchaManager) AllowChallenge(ip string) (bool, time.Duration) {
-	return m.issueLimiter.Allowed(captchaRateKey(ip))
+	return m.issueLimiter.Allow("captcha-challenge|" + ip)
 }
 
-// Challenge crea un desafio firmado. El cliente debe encontrar un nonce tal
-// que SHA256(challenge + ":" + nonce) tenga difficulty bits iniciales en cero.
-func (m *CaptchaManager) Challenge(ip, userAgent string) (token, challenge string, difficulty, expiresIn int, err error) {
+// Challenge crea un desafio firmado con dos capas: proof-of-work y una imagen
+// con un codigo distorsionado. La respuesta visual no viaja al cliente.
+func (m *CaptchaManager) Challenge(ip, userAgent string) (*CaptchaChallenge, error) {
 	if len(m.secret) == 0 {
-		return "", "", 0, 0, fmt.Errorf("captcha secret no configurado")
+		return nil, fmt.Errorf("captcha secret no configurado")
 	}
 
 	id, err := randomHex(16)
 	if err != nil {
-		return "", "", 0, 0, err
+		return nil, err
 	}
-	challenge, err = randomHex(32)
+	challenge, err := randomHex(32)
 	if err != nil {
-		return "", "", 0, 0, err
+		return nil, err
+	}
+	code, err := randomCaptchaCode(captchaCodeLength)
+	if err != nil {
+		return nil, err
+	}
+	pngBytes, err := renderCaptchaPNG(code)
+	if err != nil {
+		return nil, err
 	}
 
-	difficulty = m.nextDifficulty(ip)
+	difficulty := m.nextDifficulty(ip)
 	expires := time.Now().Add(m.ttl)
 	payload := captchaPayload{
 		ID:         id,
@@ -121,18 +136,34 @@ func (m *CaptchaManager) Challenge(ip, userAgent string) (token, challenge strin
 		Purpose:    captchaPurposeLogin,
 		UAHash:     userAgentHash(userAgent),
 	}
-	token, err = m.sign(payload)
+	token, err := m.sign(payload)
 	if err != nil {
-		return "", "", 0, 0, err
+		return nil, err
 	}
 
-	m.issueLimiter.Fail(captchaRateKey(ip))
-	return token, challenge, difficulty, int(m.ttl.Seconds()), nil
+	m.mu.Lock()
+	m.pruneLocked(time.Now())
+	m.visuals[id] = captchaVisual{answer: strings.ToUpper(code), expires: expires}
+	m.mu.Unlock()
+
+	return &CaptchaChallenge{
+		Enabled:    true,
+		Token:      token,
+		Challenge:  challenge,
+		Difficulty: difficulty,
+		ExpiresIn:  int(m.ttl.Seconds()),
+		Visual: CaptchaVisual{
+			Image:  "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngBytes),
+			Width:  captchaVisualWidth,
+			Height: captchaVisualHeight,
+		},
+	}, nil
 }
 
-// Verify comprueba firma, expiracion, User-Agent, proof-of-work y que el token
-// no se haya usado antes. El consumo es atomico dentro del proceso.
-func (m *CaptchaManager) Verify(token, nonce, userAgent string) error {
+// Verify comprueba firma, expiracion, User-Agent, proof-of-work, codigo visual
+// y que el token no se haya usado antes. Un codigo incorrecto consume el
+// desafio para evitar fuerza bruta sobre la imagen.
+func (m *CaptchaManager) Verify(token, nonce, answer, userAgent string) error {
 	payload, err := m.parse(token)
 	if err != nil {
 		return err
@@ -153,6 +184,10 @@ func (m *CaptchaManager) Verify(token, nonce, userAgent string) error {
 	if !captchaNonceRe.MatchString(nonce) {
 		return ErrCaptchaInvalid
 	}
+	answer = strings.ToUpper(strings.TrimSpace(answer))
+	if len(answer) < 1 || len(answer) > captchaVisualMaxAnswerLen {
+		return ErrCaptchaInvalid
+	}
 
 	sum := sha256.Sum256([]byte(payload.Challenge + ":" + nonce))
 	if !hasLeadingZeroBits(sum[:], payload.Difficulty) {
@@ -165,10 +200,18 @@ func (m *CaptchaManager) Verify(token, nonce, userAgent string) error {
 	if expires, ok := m.used[payload.ID]; ok && now.Before(expires) {
 		return ErrCaptchaUsed
 	}
+	visual, ok := m.visuals[payload.ID]
+	if !ok || now.After(visual.expires) {
+		return ErrCaptchaInvalid
+	}
+	delete(m.visuals, payload.ID)
 	if len(m.used) >= captchaUsedMaxEntries {
 		return ErrCaptchaInvalid
 	}
 	m.used[payload.ID] = time.UnixMilli(payload.Exp)
+	if subtle.ConstantTimeCompare([]byte(answer), []byte(visual.answer)) != 1 {
+		return ErrCaptchaInvalid
+	}
 	return nil
 }
 
@@ -227,7 +270,7 @@ func (m *CaptchaManager) nextDifficulty(ip string) int {
 
 	key := strings.ToLower(strings.TrimSpace(ip))
 	stat := m.stats[key]
-	if stat == nil || now.Sub(stat.first) > captchaRateWindow {
+	if stat == nil || now.Sub(stat.first) > captchaDifficultyWindow {
 		stat = &captchaStat{first: now}
 		m.stats[key] = stat
 	}
@@ -249,7 +292,7 @@ func (m *CaptchaManager) nextDifficulty(ip string) int {
 }
 
 func (m *CaptchaManager) pruneLocked(now time.Time) {
-	if len(m.used) < 256 && len(m.stats) < 256 && now.Sub(m.lastPrune) < time.Minute {
+	if len(m.used) < 256 && len(m.visuals) < 256 && len(m.stats) < 256 && now.Sub(m.lastPrune) < time.Minute {
 		return
 	}
 	m.lastPrune = now
@@ -259,15 +302,16 @@ func (m *CaptchaManager) pruneLocked(now time.Time) {
 			delete(m.used, id)
 		}
 	}
+	for id, visual := range m.visuals {
+		if now.After(visual.expires) {
+			delete(m.visuals, id)
+		}
+	}
 	for ip, stat := range m.stats {
-		if now.Sub(stat.first) > captchaRateWindow {
+		if now.Sub(stat.first) > captchaDifficultyWindow {
 			delete(m.stats, ip)
 		}
 	}
-}
-
-func captchaRateKey(ip string) string {
-	return LoginKey(ip, "captcha-challenge")
 }
 
 func userAgentHash(userAgent string) string {

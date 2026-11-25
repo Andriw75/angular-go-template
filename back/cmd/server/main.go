@@ -42,7 +42,11 @@ func main() {
 		time.Duration(cfg.CaptchaTTLSeconds)*time.Second,
 		cfg.CaptchaDifficultyBits,
 		cfg.CaptchaMaxDifficultyBits,
+		cfg.CaptchaChallengePerMinute,
+		cfg.CaptchaChallengeBurst,
 	)
+	loginIPLimiter := auth.NewRateLimiter(cfg.LoginIPPerMinute, cfg.LoginIPBurst)
+	captchaFailureLimiter := auth.NewRateLimiter(cfg.CaptchaFailurePerMinute, cfg.CaptchaFailureBurst)
 
 	if cfg.JWTStoreEnabled {
 		jwtManager.Store = jwtStore
@@ -74,27 +78,29 @@ func main() {
 	sseHub := handlers.NewSSEHub()
 
 	deps := &handlers.Dependencies{
-		Config:           cfg,
-		JWTManager:       jwtManager,
-		CryptManager:     cryptManager,
-		JWTStore:         jwtStore,
-		LoginLimiter:     loginLimiter,
-		CaptchaManager:   captchaManager,
-		UserStore:        database.NewUserStore(db, cryptManager),
-		PermisoStore:     database.NewPermisoStore(db),
-		BusStore:         database.NewBusStore(db),
-		MensajeStore:     database.NewMensajeStore(db),
-		ActivosStore:     activos,
-		CategoriaStore:   database.NewCategoriaStore(db),
-		ProductoStore:    database.NewProductoStore(db),
-		ImagenStore:      database.NewImagenStore(db),
-		ArchivoStore:     database.NewArchivoStore(db),
-		VentaStore:       database.NewVentaStore(db),
-		DocumentoStore:   database.NewDocumentoStore(db),
-		InstalacionStore: database.NewInstalacionStore(db),
-		SSEHub:           sseHub,
-		Storage:          storage.NewStorage(cfg.PrivateImagesDir()),
-		SlowQueryStore:   database.NewLabStore(db, handlers.NewLabNotifier(sseHub), 10, 5, 600, 2_000_000),
+		Config:                cfg,
+		JWTManager:            jwtManager,
+		CryptManager:          cryptManager,
+		JWTStore:              jwtStore,
+		LoginLimiter:          loginLimiter,
+		LoginIPLimiter:        loginIPLimiter,
+		CaptchaManager:        captchaManager,
+		CaptchaFailureLimiter: captchaFailureLimiter,
+		UserStore:             database.NewUserStore(db, cryptManager),
+		PermisoStore:          database.NewPermisoStore(db),
+		BusStore:              database.NewBusStore(db),
+		MensajeStore:          database.NewMensajeStore(db),
+		ActivosStore:          activos,
+		CategoriaStore:        database.NewCategoriaStore(db),
+		ProductoStore:         database.NewProductoStore(db),
+		ImagenStore:           database.NewImagenStore(db),
+		ArchivoStore:          database.NewArchivoStore(db),
+		VentaStore:            database.NewVentaStore(db),
+		DocumentoStore:        database.NewDocumentoStore(db),
+		InstalacionStore:      database.NewInstalacionStore(db),
+		SSEHub:                sseHub,
+		Storage:               storage.NewStorage(cfg.PrivateImagesDir()),
+		SlowQueryStore:        database.NewLabStore(db, handlers.NewLabNotifier(sseHub), 10, 5, 600, 2_000_000),
 	}
 	seedActivos(deps.MensajeStore, activos)
 

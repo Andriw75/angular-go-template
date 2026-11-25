@@ -41,7 +41,6 @@ func TestConfigProductionRejectsInsecureSettings(t *testing.T) {
 		{name: "public dir vacio", mutate: func(c *Config) { c.PublicDir = "" }},
 		{name: "cors http", mutate: func(c *Config) { c.CORSOrigin = "http://example.com" }},
 		{name: "postgres sin ssl", mutate: func(c *Config) { c.DBType = "postgres"; c.DBSSLMode = "disable" }},
-		{name: "captcha apagado", mutate: func(c *Config) { c.CaptchaEnabled = false }},
 	}
 
 	for _, tc := range tests {
@@ -114,5 +113,14 @@ func TestConfigCaptchaRejectsShortSecret(t *testing.T) {
 	}
 	if err := cfg.Validate(); err == nil {
 		t.Fatal("se esperaba error por secreto de captcha corto")
+	}
+}
+
+func TestConfigProductionAllowsCaptchaDisabled(t *testing.T) {
+	cfg := validProductionConfig()
+	cfg.CaptchaEnabled = false
+	cfg.CaptchaSecret = ""
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("USE_CAPTCHA=false no debe atarse a produccion: %v", err)
 	}
 }

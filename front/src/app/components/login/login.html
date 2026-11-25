@@ -22,6 +22,54 @@
       <label class="label">Contraseña</label>
     </div>
 
+    @if (captchaEnabled() !== false) {
+      <div class="captchaCard" [class.captchaCard--error]="captchaError()">
+        <div class="captchaCard__header">
+          <span>No soy un robot</span>
+          <button
+            type="button"
+            class="captchaRefresh"
+            (click)="refreshCaptcha()"
+            [disabled]="captchaLoading() || isLoading()"
+            title="Cambiar imagen"
+            aria-label="Cambiar imagen"
+          >&#8635;</button>
+        </div>
+
+        @if (captcha.visual(); as visual) {
+          <img
+            class="captchaImage"
+            [src]="visual.image"
+            [width]="visual.width"
+            [height]="visual.height"
+            alt="Código de verificación"
+          />
+        } @else if (captchaLoading()) {
+          <div class="captchaPlaceholder">
+            <icon-spinner size="1.4em" class="spinner" />
+          </div>
+        } @else {
+          <div class="captchaPlaceholder">No se pudo cargar el reto</div>
+        }
+
+        <input
+          class="captchaInput"
+          type="text"
+          inputmode="text"
+          autocomplete="off"
+          spellcheck="false"
+          maxlength="8"
+          placeholder="Escribe el código de la imagen"
+          [value]="captchaAnswer()"
+          (input)="captchaAnswer.set($any($event.target).value)"
+          [disabled]="captchaLoading() || isLoading()"
+        />
+        <span class="captchaHint">Escribe el código distorsionado. No distingue mayúsculas/minúsculas.</span>
+        @if (captchaError()) {
+          <div class="formError">{{ captchaError() }}</div>
+        }
+      </div>
+    }
     @if (error()) {
       <div class="formError">{{ error() }}</div>
     }
