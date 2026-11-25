@@ -98,24 +98,32 @@ La clave incluye el usuario porque nginx no lo conoce. `X-Real-IP` /
 `X-Forwarded-For` se usan detrás de nginx; si Go se expone directo, el límite
 por usuario sigue protegiendo.
 
-### CAPTCHA invisible
+### CAPTCHA visible con PoW invisible
 
-- `CAPTCHA_ENABLED=true` exige un proof-of-work firmado antes de validar la
-  contraseña. No usa servicios de terceros.
+- `USE_CAPTCHA=true` activa el CAPTCHA. Es independiente de `APP_ENV`:
+  `USE_CAPTCHA=false` lo apaga también en producción. `CAPTCHA_ENABLED` se acepta
+  como alias legado.
+- `GET /auth/captcha/status` indica al frontend si debe mostrar la tarjeta
+  “No soy un robot” con imagen.
 - `GET /auth/captcha` emite un token HMAC con `challenge`, dificultad, expiración
   (`CAPTCHA_TTL_SECONDS`, 120 s) y `SHA256(User-Agent)`. La dificultad base es
   `CAPTCHA_DIFFICULTY_BITS` (16) y escala hasta `CAPTCHA_MAX_DIFFICULTY_BITS`
   (22) por IP.
-- El cliente resuelve `SHA256(challenge + ":" + nonce)` en un Web Worker; el
-  usuario solo ve el spinner de login.
-- El servidor comprueba firma, expiración, User-Agent, PoW y consumo one-time.
-  El registro de usados vive en memoria y se limpia al expirar; es por proceso.
-  Con varias instancias hace falta un store compartido para evitar replay entre
-  procesos.
+- El backend genera una imagen PNG con un código de 5 caracteres distorsionado.
+  El código no se envía al cliente; se guarda en memoria y un código incorrecto
+  consume el desafío para evitar fuerza bruta sobre la imagen.
+- El cliente resuelve además `SHA256(challenge + ":" + nonce)` en un Web Worker.
+  El servidor comprueba firma, expiración, User-Agent, PoW, código visual y
+  consumo one-time. El registro vive en memoria y se limpia al expirar; es por
+  proceso. Con varias instancias hace falta un store compartido.
 - `CAPTCHA_SECRET` separado es lo recomendado; si está vacío se deriva de
   `JWT_SECRET` con dominio separado.
-- El endpoint de emisión tiene rate limit por IP. Los fallos de CAPTCHA cuentan
-  en `LoginLimiter` y el formulario incluye un honeypot `website`.
+- Rate limit por IP con token bucket:
+  `CAPTCHA_CHALLENGE_PER_MINUTE`/`CAPTCHA_CHALLENGE_BURST` para emitir desafíos,
+  `CAPTCHA_FAILURE_PER_MINUTE`/`CAPTCHA_FAILURE_BURST` para fallos de
+  honeypot/CAPTCHA y `LOGIN_IP_PER_MINUTE`/`LOGIN_IP_BURST` para intentos de
+  login. `LoginLimiter` mantiene el bloqueo por `IP + usuario` solo para fallos
+  de contraseña. El formulario incluye un honeypot `website`.
 
 ---
 
@@ -261,8 +269,8 @@ de larga duración, usar `http.NewResponseController(w).SetWriteDeadline`.
 - [ ] `COOKIE_SECURE=true` y HTTPS/HSTS activos.
 - [ ] Un usuario inactivo no puede iniciar sesión y un cambio de permisos
       revoca su sesión y cierra su SSE.
-- [ ] CAPTCHA activo: login resuelve PoW, honeypot rechaza bots y reusar un
-      token devuelve `captcha_failed`.
+- [ ] CAPTCHA activo: se muestra la imagen, el código visual + PoW son válidos,
+      honeypot rechaza bots y reusar un token devuelve `captcha_failed`.
 - [ ] `npm audit --omit=dev` y `govulncheck ./...` limpios.
 - [ ] Revisar que Dependabot no tenga alertas abiertas de JWT/dependencias.
 - [ ] `limit_req` de login probado (429 tras 5 intentos).
