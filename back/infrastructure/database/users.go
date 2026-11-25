@@ -244,6 +244,9 @@ func (s *UserStore) loadPermisos(ctx context.Context, userID int64) []string {
 			permisos = append(permisos, name)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return []string{}
+	}
 	return permisos
 }
 

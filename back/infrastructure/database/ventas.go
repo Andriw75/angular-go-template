@@ -263,6 +263,9 @@ func (s *VentaStore) loadItems(ctx context.Context, ventaID int64) ([]domain.Ven
 		}
 		items = append(items, it)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return items, nil
 }
 
