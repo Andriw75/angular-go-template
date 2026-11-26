@@ -9,10 +9,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"back/domain"
 	"back/domain/outputs"
 	pdfreport "back/infrastructure/report"
 	"back/services"
-	"back/store"
 )
 
 type ReporteHandler struct {
@@ -27,9 +27,9 @@ func NewReporteHandler(deps *Dependencies) *ReporteHandler {
 	}
 }
 
-func parseBusReportFilters(r *http.Request) store.BusFilters {
+func parseBusReportFilters(r *http.Request) domain.BusFilters {
 	q := r.URL.Query()
-	f := store.BusFilters{
+	f := domain.BusFilters{
 		Q:     strings.TrimSpace(q.Get("q")),
 		Tipo:  strings.TrimSpace(q.Get("tipo")),
 		Desde: strings.TrimSpace(q.Get("desde")),
@@ -43,9 +43,9 @@ func parseBusReportFilters(r *http.Request) store.BusFilters {
 	return f
 }
 
-func parseVentaReportFilters(r *http.Request) store.VentaFilters {
+func parseVentaReportFilters(r *http.Request) domain.VentaFilters {
 	q := r.URL.Query()
-	return store.VentaFilters{
+	return domain.VentaFilters{
 		Q:      strings.TrimSpace(q.Get("q")),
 		Serie:  strings.TrimSpace(q.Get("serie")),
 		Estado: strings.TrimSpace(q.Get("estado")),

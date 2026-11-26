@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"back/domain"
-	"back/store"
+	"back/domain/inputs"
 )
 
 type DocumentoStore struct {
@@ -114,7 +114,7 @@ func (s *DocumentoStore) loadEventos(ctx context.Context, docID int64) ([]domain
 	return out, nil
 }
 
-func (s *DocumentoStore) CreateWithCorrelativo(ctx context.Context, input store.DocumentoCreateInput, build func(codigo string) ([]domain.DocumentoArchivo, error)) (domain.Documento, error) {
+func (s *DocumentoStore) CreateWithCorrelativo(ctx context.Context, input inputs.DocumentoCreateInput, build func(codigo string) ([]domain.DocumentoArchivo, error)) (domain.Documento, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.Documento{}, err
@@ -247,7 +247,7 @@ func (s *DocumentoStore) Annul(ctx context.Context, id int64, motivo string, use
 	return *doc, nil
 }
 
-func documentoWhere(filters store.DocumentoFilters) (string, []any) {
+func documentoWhere(filters domain.DocumentoFilters) (string, []any) {
 	var conds []string
 	var args []any
 	if filters.Q != "" {
@@ -273,7 +273,7 @@ func documentoWhere(filters store.DocumentoFilters) (string, []any) {
 	return " WHERE " + strings.Join(conds, " AND "), args
 }
 
-func (s *DocumentoStore) List(ctx context.Context, offset, limit int, filters store.DocumentoFilters) ([]domain.Documento, bool, error) {
+func (s *DocumentoStore) List(ctx context.Context, offset, limit int, filters domain.DocumentoFilters) ([]domain.Documento, bool, error) {
 	if offset < 0 {
 		offset = 0
 	}
@@ -313,7 +313,7 @@ func (s *DocumentoStore) List(ctx context.Context, offset, limit int, filters st
 	return out, hasMore, nil
 }
 
-func (s *DocumentoStore) Count(ctx context.Context, filters store.DocumentoFilters) (int, error) {
+func (s *DocumentoStore) Count(ctx context.Context, filters domain.DocumentoFilters) (int, error) {
 	where, args := documentoWhere(filters)
 	var total int
 	if err := s.db.QueryRowContext(ctx, s.db.rebind(`SELECT COUNT(*) FROM documentos`+where), args...).Scan(&total); err != nil {

@@ -7,8 +7,6 @@ import (
 	"time"
 
 	"back/domain"
-	"back/domain/outputs"
-	"back/store"
 )
 
 type BusStore struct {
@@ -22,7 +20,7 @@ func NewBusStore(db *DB) *BusStore {
 const busColumns = `id, placa, nombre, marca, modelo, anio, capacidad, tipo, activo,
 	fecha_compra, ultimo_mantenimiento, precio, peso, color, descripcion, creado_en, actualizado_en`
 
-func busWhere(f store.BusFilters) (string, []any) {
+func busWhere(f domain.BusFilters) (string, []any) {
 	var conds []string
 	var args []any
 
@@ -54,7 +52,7 @@ func busWhere(f store.BusFilters) (string, []any) {
 	return " WHERE " + strings.Join(conds, " AND "), args
 }
 
-func (s *BusStore) Count(ctx context.Context, filters store.BusFilters) int64 {
+func (s *BusStore) Count(ctx context.Context, filters domain.BusFilters) int64 {
 	where, args := busWhere(filters)
 	var count int64
 	if err := s.db.QueryRowContext(ctx, s.db.rebind(`SELECT COUNT(*) FROM buses`+where), args...).Scan(&count); err != nil {
@@ -63,7 +61,7 @@ func (s *BusStore) Count(ctx context.Context, filters store.BusFilters) int64 {
 	return count
 }
 
-func (s *BusStore) List(ctx context.Context, offset, limit int, filters store.BusFilters) outputs.PaginatedResponse[outputs.BusResponse] {
+func (s *BusStore) List(ctx context.Context, offset, limit int, filters domain.BusFilters) ([]domain.Bus, bool) {
 	if offset < 0 {
 		offset = 0
 	}
@@ -77,11 +75,11 @@ func (s *BusStore) List(ctx context.Context, offset, limit int, filters store.Bu
 
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		return outputs.PaginatedResponse[outputs.BusResponse]{Data: []outputs.BusResponse{}, Limit: limit, Offset: offset}
+		return nil, false
 	}
 	defer rows.Close()
 
-	data := []outputs.BusResponse{}
+	data := []domain.Bus{}
 	hasMore := false
 	for rows.Next() {
 		if len(data) == limit {
@@ -92,15 +90,10 @@ func (s *BusStore) List(ctx context.Context, offset, limit int, filters store.Bu
 		if err != nil {
 			break
 		}
-		data = append(data, outputs.ToBusResponse(b))
+		data = append(data, *b)
 	}
 
-	return outputs.PaginatedResponse[outputs.BusResponse]{
-		Data:    data,
-		Offset:  offset,
-		Limit:   limit,
-		HasMore: hasMore,
-	}
+	return data, hasMore
 }
 
 func (s *BusStore) FindByID(ctx context.Context, id int64) (*domain.Bus, error) {

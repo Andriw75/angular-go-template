@@ -11,7 +11,6 @@ import (
 	"back/domain"
 	"back/domain/inputs"
 	"back/domain/outputs"
-	"back/store"
 )
 
 type CategoriaHandler struct {
@@ -22,9 +21,9 @@ func NewCategoriaHandler(deps *Dependencies) *CategoriaHandler {
 	return &CategoriaHandler{deps: deps}
 }
 
-func parseCategoriaFilters(r *http.Request) store.CategoriaFilters {
+func parseCategoriaFilters(r *http.Request) domain.CategoriaFilters {
 	q := r.URL.Query()
-	f := store.CategoriaFilters{
+	f := domain.CategoriaFilters{
 		Q: strings.TrimSpace(q.Get("q")),
 	}
 	if s := q.Get("activo"); s != "" {
@@ -49,14 +48,22 @@ func (h *CategoriaHandler) List(w http.ResponseWriter, r *http.Request) {
 		limit = 10
 	}
 
-	result := h.deps.CategoriaStore.List(r.Context(), offset, limit, parseCategoriaFilters(r))
-	for i := range result.Data {
-		result.Data[i].Imagenes = outputs.ToImagenResponses(
-			h.deps.ImagenStore.ListByEntidad(r.Context(), "categoria", result.Data[i].ID),
-			result.Data[i].Activo,
+	categorias, hasMore := h.deps.CategoriaStore.List(r.Context(), offset, limit, parseCategoriaFilters(r))
+	data := make([]outputs.CategoriaResponse, 0, len(categorias))
+	for i := range categorias {
+		resp := outputs.ToCategoriaResponse(&categorias[i])
+		resp.Imagenes = outputs.ToImagenResponses(
+			h.deps.ImagenStore.ListByEntidad(r.Context(), "categoria", categorias[i].ID),
+			categorias[i].Activo,
 		)
+		data = append(data, resp)
 	}
-	writeJSON(w, http.StatusOK, result)
+	writeJSON(w, http.StatusOK, outputs.PaginatedResponse[outputs.CategoriaResponse]{
+		Data:    data,
+		Offset:  offset,
+		Limit:   limit,
+		HasMore: hasMore,
+	})
 }
 
 func (h *CategoriaHandler) GetByID(w http.ResponseWriter, r *http.Request) {

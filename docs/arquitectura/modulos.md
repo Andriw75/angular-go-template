@@ -62,22 +62,26 @@ type Ejemplo struct {
 
 ### 3. Interfaz de store
 
-Añade la interfaz en `back/store/store.go`:
+Añade la interfaz en `back/store/<entidad>.go` (un archivo por contrato, no un
+`store.go` monolítico):
 
 ```go
 type EjemploStore interface {
-    Count(filters EjemploFilters) int64
-    List(offset, limit int, filters EjemploFilters) outputs.PaginatedResponse[outputs.EjemploResponse]
-    FindByID(id int64) (*domain.Ejemplo, error)
-    Create(input inputs.EjemploInput) (domain.Ejemplo, error)
-    Update(id int64, input inputs.EjemploUpdateInput) (domain.Ejemplo, error)
-    Delete(id int64) error
+    Count(ctx context.Context, filters domain.EjemploFilters) int64
+    List(ctx context.Context, offset, limit int, filters domain.EjemploFilters) ([]domain.Ejemplo, bool)
+    FindByID(ctx context.Context, id int64) (*domain.Ejemplo, error)
+    Create(ctx context.Context, input inputs.EjemploInput) (domain.Ejemplo, error)
+    Update(ctx context.Context, id int64, input inputs.EjemploUpdateInput) (domain.Ejemplo, error)
+    Delete(ctx context.Context, id int64) error
 }
 ```
 
+- El store devuelve entidades de dominio, no `outputs.*`. El handler/servicio
+  hace el mapeo y arma `outputs.PaginatedResponse`.
 - `List` pide `limit+1` filas para calcular `has_more`; no ejecutes `COUNT(*)`
   dentro de `List`.
 - `Count` es la única fuente del total.
+- Los filtros compartidos viven en `back/domain/filters.go`.
 - Devuelve `domain.NotFound(...)` / `domain.Conflict(...)` /
   `domain.Validation(...)`.
 - Ordena de forma determinista (`ORDER BY id` o una columna única).

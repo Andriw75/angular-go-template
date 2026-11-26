@@ -266,7 +266,7 @@ siguen en el modal de categoría/producto (`ImageManager`).
 | Backend  | `back/api/handlers/imagen.go`                               |
 | Backend  | `back/api/handlers/categoria.go`                            |
 | Backend  | `back/api/handlers/producto.go`                             |
-| Backend  | `back/store/store.go`                                       |
+| Backend  | `back/store/archivo.go`, `back/store/imagen.go`             |
 | Backend  | `back/infrastructure/storage/storage.go`                    |
 | Backend  | `back/infrastructure/database/archivos.go`                  |
 | Backend  | `back/infrastructure/database/imagenes.go`                  |

@@ -143,13 +143,6 @@ func (f *fakeUserStore) FindAll(context.Context) []domain.User {
 	return []domain.User{*f.user}
 }
 
-func (f *fakeUserStore) IsValidPassword(context.Context, *auth.CryptManager, string, string) (*domain.User, bool) {
-	if f.user == nil {
-		return nil, false
-	}
-	return f.user, true
-}
-
 func TestTokenRejectsInactiveUser(t *testing.T) {
 	handler, _, _ := newTestAuthHandler(t)
 	handler.deps.UserStore = &fakeUserStore{user: &domain.User{
@@ -318,7 +311,17 @@ func (f *fakeCaptchaService) Verify(string, string, string, string) error {
 	return f.verifyErr
 }
 
-func enableCaptcha(handler *AuthHandler) *fakeCaptchaService {
+func testPasswordHash(t *testing.T, password string) string {
+	t.Helper()
+	hash, err := auth.NewCryptManager().Hash(password)
+	if err != nil {
+		t.Fatalf("hash de test: %v", err)
+	}
+	return hash
+}
+
+func enableCaptcha(t *testing.T, handler *AuthHandler) *fakeCaptchaService {
+	t.Helper()
 	fake := &fakeCaptchaService{}
 	handler.deps.Config.CaptchaEnabled = true
 	handler.deps.CaptchaManager = fake
@@ -326,6 +329,7 @@ func enableCaptcha(handler *AuthHandler) *fakeCaptchaService {
 		ID:       1,
 		Username: "active",
 		Email:    "active@example.com",
+		Password: testPasswordHash(t, "whatever"),
 		Activo:   true,
 	}}
 	handler.deps.CryptManager = auth.NewCryptManager()
@@ -333,7 +337,7 @@ func enableCaptcha(handler *AuthHandler) *fakeCaptchaService {
 }
 func TestTokenRequiresCaptchaWhenEnabled(t *testing.T) {
 	handler, _, _ := newTestAuthHandler(t)
-	enableCaptcha(handler)
+	enableCaptcha(t, handler)
 
 	req := httptest.NewRequest(http.MethodPost, "/auth/token", strings.NewReader("username=active&password=whatever"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -350,7 +354,7 @@ func TestTokenRequiresCaptchaWhenEnabled(t *testing.T) {
 
 func TestTokenAcceptsValidCaptcha(t *testing.T) {
 	handler, _, _ := newTestAuthHandler(t)
-	enableCaptcha(handler)
+	enableCaptcha(t, handler)
 
 	body := "username=active&password=whatever&captcha_token=token&captcha_nonce=0000&captcha_answer=ABCDE"
 	req := httptest.NewRequest(http.MethodPost, "/auth/token", strings.NewReader(body))
@@ -369,7 +373,7 @@ func TestTokenAcceptsValidCaptcha(t *testing.T) {
 
 func TestTokenRejectsInvalidCaptcha(t *testing.T) {
 	handler, _, _ := newTestAuthHandler(t)
-	fake := enableCaptcha(handler)
+	fake := enableCaptcha(t, handler)
 	fake.verifyErr = auth.ErrCaptchaInvalid
 
 	body := "username=active&password=whatever&captcha_token=token&captcha_nonce=0000&captcha_answer=WRONG"
@@ -410,6 +414,7 @@ func TestTokenWithoutCaptchaWhenDisabled(t *testing.T) {
 		ID:       1,
 		Username: "active",
 		Email:    "active@example.com",
+		Password: testPasswordHash(t, "whatever"),
 		Activo:   true,
 	}}
 	handler.deps.CryptManager = auth.NewCryptManager()
@@ -426,7 +431,7 @@ func TestTokenWithoutCaptchaWhenDisabled(t *testing.T) {
 
 func TestTokenLimitsCaptchaFailuresByIP(t *testing.T) {
 	handler, _, _ := newTestAuthHandler(t)
-	fake := enableCaptcha(handler)
+	fake := enableCaptcha(t, handler)
 	fake.verifyErr = auth.ErrCaptchaInvalid
 	handler.deps.CaptchaFailureLimiter = auth.NewRateLimiter(6, 6)
 
@@ -452,7 +457,7 @@ func TestTokenLimitsCaptchaFailuresByIP(t *testing.T) {
 
 func TestTokenLimitsLoginAttemptsByIP(t *testing.T) {
 	handler, _, _ := newTestAuthHandler(t)
-	enableCaptcha(handler)
+	enableCaptcha(t, handler)
 	handler.deps.LoginIPLimiter = auth.NewRateLimiter(60, 1)
 
 	body := "username=active&password=whatever&captcha_token=token&captcha_nonce=0000&captcha_answer=ABCDE"

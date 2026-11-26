@@ -12,7 +12,6 @@ import (
 	"back/domain"
 	"back/domain/inputs"
 	"back/domain/outputs"
-	"back/store"
 )
 
 type ProductoHandler struct {
@@ -23,9 +22,9 @@ func NewProductoHandler(deps *Dependencies) *ProductoHandler {
 	return &ProductoHandler{deps: deps}
 }
 
-func parseProductoFilters(r *http.Request) store.ProductoFilters {
+func parseProductoFilters(r *http.Request) domain.ProductoFilters {
 	q := r.URL.Query()
-	f := store.ProductoFilters{
+	f := domain.ProductoFilters{
 		Q: strings.TrimSpace(q.Get("q")),
 	}
 	if s := q.Get("categoria_id"); s != "" {
@@ -56,15 +55,23 @@ func (h *ProductoHandler) List(w http.ResponseWriter, r *http.Request) {
 		limit = 10
 	}
 
-	result := h.deps.ProductoStore.List(r.Context(), offset, limit, parseProductoFilters(r))
-	for i := range result.Data {
-		publico, _ := ImageIsPublic(r.Context(), h.deps, "producto", result.Data[i].ID)
-		result.Data[i].Imagenes = outputs.ToImagenResponses(
-			h.deps.ImagenStore.ListByEntidad(r.Context(), "producto", result.Data[i].ID),
+	productos, hasMore := h.deps.ProductoStore.List(r.Context(), offset, limit, parseProductoFilters(r))
+	data := make([]outputs.ProductoResponse, 0, len(productos))
+	for i := range productos {
+		publico, _ := ImageIsPublic(r.Context(), h.deps, "producto", productos[i].ID)
+		resp := outputs.ToProductoResponse(&productos[i])
+		resp.Imagenes = outputs.ToImagenResponses(
+			h.deps.ImagenStore.ListByEntidad(r.Context(), "producto", productos[i].ID),
 			publico,
 		)
+		data = append(data, resp)
 	}
-	writeJSON(w, http.StatusOK, result)
+	writeJSON(w, http.StatusOK, outputs.PaginatedResponse[outputs.ProductoResponse]{
+		Data:    data,
+		Offset:  offset,
+		Limit:   limit,
+		HasMore: hasMore,
+	})
 }
 
 func (h *ProductoHandler) GetByID(w http.ResponseWriter, r *http.Request) {

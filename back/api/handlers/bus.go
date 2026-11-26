@@ -12,7 +12,6 @@ import (
 	"back/domain"
 	"back/domain/inputs"
 	"back/domain/outputs"
-	"back/store"
 )
 
 type BusHandler struct {
@@ -23,9 +22,9 @@ func NewBusHandler(deps *Dependencies) *BusHandler {
 	return &BusHandler{deps: deps}
 }
 
-func parseBusFilters(r *http.Request) store.BusFilters {
+func parseBusFilters(r *http.Request) domain.BusFilters {
 	q := r.URL.Query()
-	f := store.BusFilters{
+	f := domain.BusFilters{
 		Q:    strings.TrimSpace(q.Get("q")),
 		Tipo: strings.TrimSpace(q.Get("tipo")),
 	}
@@ -52,8 +51,17 @@ func (h *BusHandler) List(w http.ResponseWriter, r *http.Request) {
 		limit = 10
 	}
 
-	result := h.deps.BusStore.List(r.Context(), offset, limit, parseBusFilters(r))
-	writeJSON(w, http.StatusOK, result)
+	buses, hasMore := h.deps.BusStore.List(r.Context(), offset, limit, parseBusFilters(r))
+	data := make([]outputs.BusResponse, 0, len(buses))
+	for i := range buses {
+		data = append(data, outputs.ToBusResponse(&buses[i]))
+	}
+	writeJSON(w, http.StatusOK, outputs.PaginatedResponse[outputs.BusResponse]{
+		Data:    data,
+		Offset:  offset,
+		Limit:   limit,
+		HasMore: hasMore,
+	})
 }
 
 func (h *BusHandler) GetByID(w http.ResponseWriter, r *http.Request) {
