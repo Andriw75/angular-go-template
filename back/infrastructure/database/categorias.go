@@ -6,8 +6,6 @@ import (
 	"time"
 
 	"back/domain"
-	"back/domain/outputs"
-	"back/store"
 )
 
 type CategoriaStore struct {
@@ -20,7 +18,7 @@ func NewCategoriaStore(db *DB) *CategoriaStore {
 
 const categoriaColumns = `id, nombre, descripcion, activo, creado_en, actualizado_en`
 
-func categoriaWhere(f store.CategoriaFilters) (string, []any) {
+func categoriaWhere(f domain.CategoriaFilters) (string, []any) {
 	var conds []string
 	var args []any
 	if f.Q != "" {
@@ -38,7 +36,7 @@ func categoriaWhere(f store.CategoriaFilters) (string, []any) {
 	return " WHERE " + strings.Join(conds, " AND "), args
 }
 
-func (s *CategoriaStore) Count(ctx context.Context, filters store.CategoriaFilters) int64 {
+func (s *CategoriaStore) Count(ctx context.Context, filters domain.CategoriaFilters) int64 {
 	where, args := categoriaWhere(filters)
 	var count int64
 	if err := s.db.QueryRowContext(ctx, s.db.rebind(`SELECT COUNT(*) FROM categorias`+where), args...).Scan(&count); err != nil {
@@ -47,7 +45,7 @@ func (s *CategoriaStore) Count(ctx context.Context, filters store.CategoriaFilte
 	return count
 }
 
-func (s *CategoriaStore) List(ctx context.Context, offset, limit int, filters store.CategoriaFilters) outputs.PaginatedResponse[outputs.CategoriaResponse] {
+func (s *CategoriaStore) List(ctx context.Context, offset, limit int, filters domain.CategoriaFilters) ([]domain.Categoria, bool) {
 	if offset < 0 {
 		offset = 0
 	}
@@ -61,11 +59,11 @@ func (s *CategoriaStore) List(ctx context.Context, offset, limit int, filters st
 
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		return outputs.PaginatedResponse[outputs.CategoriaResponse]{Data: []outputs.CategoriaResponse{}, Limit: limit, Offset: offset}
+		return nil, false
 	}
 	defer rows.Close()
 
-	data := []outputs.CategoriaResponse{}
+	data := []domain.Categoria{}
 	hasMore := false
 	for rows.Next() {
 		if len(data) == limit {
@@ -76,15 +74,10 @@ func (s *CategoriaStore) List(ctx context.Context, offset, limit int, filters st
 		if err != nil {
 			break
 		}
-		data = append(data, outputs.ToCategoriaResponse(c))
+		data = append(data, *c)
 	}
 
-	return outputs.PaginatedResponse[outputs.CategoriaResponse]{
-		Data:    data,
-		Offset:  offset,
-		Limit:   limit,
-		HasMore: hasMore,
-	}
+	return data, hasMore
 }
 
 func (s *CategoriaStore) FindByID(ctx context.Context, id int64) (*domain.Categoria, error) {

@@ -144,7 +144,7 @@ WHERE application_name = 'template-lab';
 
 | Capa     | Archivo                                                              |
 | -------- | -------------------------------------------------------------------- |
-| Backend  | `back/store/store.go`                                                |
+| Backend  | `back/store/lab.go`, `back/domain/lab.go`                            |
 | Backend  | `back/infrastructure/database/lab.go`                                |
 | Backend  | `back/api/handlers/lab.go`                                           |
 | Backend  | `back/api/handlers/sse_handler.go`                                   |

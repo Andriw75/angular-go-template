@@ -12,7 +12,6 @@ import (
 	"back/domain/inputs"
 	"back/domain/outputs"
 	"back/services"
-	"back/store"
 )
 
 type VentaHandler struct {
@@ -23,9 +22,9 @@ func NewVentaHandler(deps *Dependencies) *VentaHandler {
 	return &VentaHandler{deps: deps}
 }
 
-func parseVentaFilters(r *http.Request) store.VentaFilters {
+func parseVentaFilters(r *http.Request) domain.VentaFilters {
 	q := r.URL.Query()
-	return store.VentaFilters{
+	return domain.VentaFilters{
 		Q:      strings.TrimSpace(q.Get("q")),
 		Serie:  strings.TrimSpace(q.Get("serie")),
 		Estado: strings.TrimSpace(q.Get("estado")),

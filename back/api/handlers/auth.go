@@ -249,8 +249,8 @@ func (h *AuthHandler) Token(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	user, ok := h.deps.UserStore.IsValidPassword(r.Context(), h.deps.CryptManager, username, password)
-	if !ok || user == nil || !user.Activo {
+	user, err := h.deps.UserStore.FindByUsername(r.Context(), username)
+	if err != nil || user == nil || !user.Activo || !h.deps.CryptManager.Verify(user.Password, password) {
 		if h.deps.LoginLimiter != nil {
 			h.deps.LoginLimiter.Fail(key)
 		}

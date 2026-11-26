@@ -14,7 +14,6 @@ import (
 	"back/domain"
 	"back/domain/outputs"
 	"back/services"
-	"back/store"
 )
 
 type DocumentoHandler struct {
@@ -37,7 +36,7 @@ func (h *DocumentoHandler) List(w http.ResponseWriter, r *http.Request) {
 	if limit < 1 || limit > 200 {
 		limit = 20
 	}
-	filters := store.DocumentoFilters{
+	filters := domain.DocumentoFilters{
 		Q:      q.Get("q"),
 		Tipo:   q.Get("tipo"),
 		Serie:  q.Get("serie"),
@@ -62,7 +61,7 @@ func (h *DocumentoHandler) List(w http.ResponseWriter, r *http.Request) {
 
 func (h *DocumentoHandler) Count(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	filters := store.DocumentoFilters{
+	filters := domain.DocumentoFilters{
 		Q:      q.Get("q"),
 		Tipo:   q.Get("tipo"),
 		Serie:  q.Get("serie"),

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"back/domain"
 	"back/store"
 )
 
@@ -30,7 +31,7 @@ type LabStore struct {
 }
 
 type labQuery struct {
-	info      store.SlowQueryInfo
+	info      domain.SlowQueryInfo
 	ownerID   int64
 	cancel    context.CancelFunc
 	done      chan struct{}
@@ -65,10 +66,10 @@ func NewLabStore(db *DB, notifier store.SlowQueryNotifier, maxActive, maxPerUser
 }
 
 // Start crea una tarea en segundo plano.
-func (s *LabStore) Start(ctx context.Context, ownerID int64, input store.SlowQueryInput) (store.SlowQueryInfo, error) {
+func (s *LabStore) Start(ctx context.Context, ownerID int64, input domain.SlowQueryInput) (domain.SlowQueryInfo, error) {
 	input, err := s.validate(input)
 	if err != nil {
-		return store.SlowQueryInfo{}, err
+		return domain.SlowQueryInfo{}, err
 	}
 
 	s.mu.Lock()
@@ -84,7 +85,7 @@ func (s *LabStore) Start(ctx context.Context, ownerID int64, input store.SlowQue
 	}
 	if active >= s.maxActive || userActive >= s.maxPerUser {
 		s.mu.Unlock()
-		return store.SlowQueryInfo{}, store.ErrSlowQueryLimit
+		return domain.SlowQueryInfo{}, domain.ErrSlowQueryLimit
 	}
 
 	queryCtx, cancel := context.WithCancel(context.Background())
@@ -92,11 +93,11 @@ func (s *LabStore) Start(ctx context.Context, ownerID int64, input store.SlowQue
 		ownerID: ownerID,
 		cancel:  cancel,
 		done:    make(chan struct{}),
-		info: store.SlowQueryInfo{
+		info: domain.SlowQueryInfo{
 			ID:               newLabID(),
 			OwnerID:          ownerID,
 			Modo:             input.Modo,
-			Estado:           store.SlowQueryEjecutando,
+			Estado:           domain.SlowQueryEjecutando,
 			Segundos:         input.Segundos,
 			FilasSolicitadas: input.Filas,
 			IniciadoEn:       time.Now(),
@@ -105,10 +106,10 @@ func (s *LabStore) Start(ctx context.Context, ownerID int64, input store.SlowQue
 	s.queries[q.info.ID] = q
 	s.mu.Unlock()
 
-	fail := func(err error) (store.SlowQueryInfo, error) {
+	fail := func(err error) (domain.SlowQueryInfo, error) {
 		cancel()
 		s.finish(q, err, 0)
-		return store.SlowQueryInfo{}, err
+		return domain.SlowQueryInfo{}, err
 	}
 
 	conn, pid, err := s.prepareConn(input)
@@ -137,16 +138,16 @@ func (s *LabStore) Start(ctx context.Context, ownerID int64, input store.SlowQue
 
 // RunSync ejecuta la consulta dentro de la peticion HTTP. Si el cliente corta
 // la peticion, el contexto se cancela y se aborta la consulta en PostgreSQL.
-func (s *LabStore) RunSync(ctx context.Context, ownerID int64, input store.SlowQueryInput) (store.SlowQueryInfo, error) {
+func (s *LabStore) RunSync(ctx context.Context, ownerID int64, input domain.SlowQueryInput) (domain.SlowQueryInfo, error) {
 	input, err := s.validate(input)
 	if err != nil {
-		return store.SlowQueryInfo{}, err
+		return domain.SlowQueryInfo{}, err
 	}
 
 	start := time.Now()
 	conn, pid, err := s.prepareConn(input)
 	if err != nil {
-		return store.SlowQueryInfo{}, err
+		return domain.SlowQueryInfo{}, err
 	}
 	defer conn.Close()
 
@@ -165,7 +166,7 @@ func (s *LabStore) RunSync(ctx context.Context, ownerID int64, input store.SlowQ
 	s.resetConn(conn)
 
 	now := time.Now()
-	info := store.SlowQueryInfo{
+	info := domain.SlowQueryInfo{
 		ID:               newLabID(),
 		OwnerID:          ownerID,
 		Modo:             input.Modo,
@@ -178,22 +179,22 @@ func (s *LabStore) RunSync(ctx context.Context, ownerID int64, input store.SlowQ
 	}
 	switch {
 	case ctx.Err() != nil:
-		info.Estado = store.SlowQueryCancelada
+		info.Estado = domain.SlowQueryCancelada
 	case runErr != nil:
-		info.Estado = store.SlowQueryError
+		info.Estado = domain.SlowQueryError
 		info.Error = runErr.Error()
 	default:
-		info.Estado = store.SlowQueryCompletada
+		info.Estado = domain.SlowQueryCompletada
 	}
 	return info, nil
 }
 
-func (s *LabStore) List() []store.SlowQueryInfo {
+func (s *LabStore) List() []domain.SlowQueryInfo {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cleanupLocked()
 
-	res := make([]store.SlowQueryInfo, 0, len(s.queries))
+	res := make([]domain.SlowQueryInfo, 0, len(s.queries))
 	for _, q := range s.queries {
 		res = append(res, q.info)
 	}
@@ -203,13 +204,13 @@ func (s *LabStore) List() []store.SlowQueryInfo {
 	return res
 }
 
-func (s *LabStore) Cancel(ctx context.Context, id string) (store.SlowQueryInfo, error) {
+func (s *LabStore) Cancel(ctx context.Context, id string) (domain.SlowQueryInfo, error) {
 	s.mu.Lock()
 	s.cleanupLocked()
 	q, ok := s.queries[id]
 	if !ok {
 		s.mu.Unlock()
-		return store.SlowQueryInfo{}, store.ErrSlowQueryNotFound
+		return domain.SlowQueryInfo{}, domain.ErrSlowQueryNotFound
 	}
 	if !q.isActive() {
 		info := q.info
@@ -218,7 +219,7 @@ func (s *LabStore) Cancel(ctx context.Context, id string) (store.SlowQueryInfo, 
 	}
 
 	q.cancelado = true
-	q.info.Estado = store.SlowQueryCancelando
+	q.info.Estado = domain.SlowQueryCancelando
 	pid := q.info.PID
 	done := q.done
 	cancel := q.cancel
@@ -251,7 +252,7 @@ func (s *LabStore) CancelAll(ctx context.Context) {
 	for _, q := range s.queries {
 		if q.isActive() {
 			q.cancelado = true
-			q.info.Estado = store.SlowQueryCancelando
+			q.info.Estado = domain.SlowQueryCancelando
 			active = append(active, pending{pid: q.info.PID, cancel: q.cancel, done: q.done})
 		}
 	}
@@ -262,14 +263,14 @@ func (s *LabStore) CancelAll(ctx context.Context) {
 	}
 }
 
-func (s *LabStore) validate(input store.SlowQueryInput) (store.SlowQueryInput, error) {
+func (s *LabStore) validate(input domain.SlowQueryInput) (domain.SlowQueryInput, error) {
 	if s.db.Type() != "postgres" {
-		return input, store.ErrSlowQueryUnsupported
+		return input, domain.ErrSlowQueryUnsupported
 	}
 	switch input.Modo {
-	case store.SlowQuerySleep, store.SlowQueryCPU:
+	case domain.SlowQuerySleep, domain.SlowQueryCPU:
 	default:
-		return input, store.ErrSlowQueryInvalid
+		return input, domain.ErrSlowQueryInvalid
 	}
 
 	input.Segundos = clampInt(input.Segundos, 1, s.maxSecs)
@@ -282,7 +283,7 @@ func (s *LabStore) validate(input store.SlowQueryInput) (store.SlowQueryInput, e
 	return input, nil
 }
 
-func (s *LabStore) prepareConn(input store.SlowQueryInput) (*sql.Conn, int, error) {
+func (s *LabStore) prepareConn(input domain.SlowQueryInput) (*sql.Conn, int, error) {
 	setupCtx, setupCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer setupCancel()
 
@@ -292,7 +293,7 @@ func (s *LabStore) prepareConn(input store.SlowQueryInput) (*sql.Conn, int, erro
 	}
 
 	timeoutMS := 60_000
-	if input.Modo == store.SlowQuerySleep {
+	if input.Modo == domain.SlowQuerySleep {
 		timeoutMS = (input.Segundos + 30) * 1000
 	}
 
@@ -317,16 +318,16 @@ func (s *LabStore) prepareConn(input store.SlowQueryInput) (*sql.Conn, int, erro
 	return conn, pid, nil
 }
 
-func (s *LabStore) runQuery(ctx context.Context, conn *sql.Conn, input store.SlowQueryInput) (int64, error) {
+func (s *LabStore) runQuery(ctx context.Context, conn *sql.Conn, input domain.SlowQueryInput) (int64, error) {
 	var filas int64
 	var err error
 	switch input.Modo {
-	case store.SlowQuerySleep:
+	case domain.SlowQuerySleep:
 		err = conn.QueryRowContext(ctx, s.db.rebind(
 			`WITH espera AS MATERIALIZED (SELECT pg_sleep(?::double precision))
 			 SELECT (SELECT count(*)::bigint FROM generate_series(1::bigint, ?::bigint)) AS filas
 			 FROM espera`), float64(input.Segundos), input.Filas).Scan(&filas)
-	case store.SlowQueryCPU:
+	case domain.SlowQueryCPU:
 		err = conn.QueryRowContext(ctx, s.db.rebind(
 			`SELECT count(*)::bigint
 			 FROM generate_series(1::bigint, ?::bigint) g
@@ -406,11 +407,11 @@ func (s *LabStore) finish(q *labQuery, err error, filas int64) {
 
 	switch {
 	case q.cancelado:
-		q.info.Estado = store.SlowQueryCancelada
+		q.info.Estado = domain.SlowQueryCancelada
 	case err == nil:
-		q.info.Estado = store.SlowQueryCompletada
+		q.info.Estado = domain.SlowQueryCompletada
 	default:
-		q.info.Estado = store.SlowQueryError
+		q.info.Estado = domain.SlowQueryError
 		q.info.Error = err.Error()
 	}
 	info := q.info
@@ -422,7 +423,7 @@ func (s *LabStore) finish(q *labQuery, err error, filas int64) {
 	}
 }
 
-func (s *LabStore) notify(event string, info store.SlowQueryInfo) {
+func (s *LabStore) notify(event string, info domain.SlowQueryInfo) {
 	if s.notifier != nil {
 		s.notifier.Notify(event, info)
 	}
@@ -438,7 +439,7 @@ func (s *LabStore) cleanupLocked() {
 }
 
 func (q *labQuery) isActive() bool {
-	return q.info.Estado == store.SlowQueryEjecutando || q.info.Estado == store.SlowQueryCancelando
+	return q.info.Estado == domain.SlowQueryEjecutando || q.info.Estado == domain.SlowQueryCancelando
 }
 
 func newLabID() string {

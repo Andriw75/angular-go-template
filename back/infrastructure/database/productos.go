@@ -6,8 +6,6 @@ import (
 	"time"
 
 	"back/domain"
-	"back/domain/outputs"
-	"back/store"
 )
 
 type ProductoStore struct {
@@ -20,7 +18,7 @@ func NewProductoStore(db *DB) *ProductoStore {
 
 const productoColumns = `id, nombre, descripcion, precio, stock, categoria_id, activo, creado_en, actualizado_en`
 
-func productoWhere(f store.ProductoFilters) (string, []any) {
+func productoWhere(f domain.ProductoFilters) (string, []any) {
 	var conds []string
 	var args []any
 	if f.Q != "" {
@@ -42,7 +40,7 @@ func productoWhere(f store.ProductoFilters) (string, []any) {
 	return " WHERE " + strings.Join(conds, " AND "), args
 }
 
-func (s *ProductoStore) Count(ctx context.Context, filters store.ProductoFilters) int64 {
+func (s *ProductoStore) Count(ctx context.Context, filters domain.ProductoFilters) int64 {
 	where, args := productoWhere(filters)
 	var count int64
 	if err := s.db.QueryRowContext(ctx, s.db.rebind(`SELECT COUNT(*) FROM productos`+where), args...).Scan(&count); err != nil {
@@ -51,7 +49,7 @@ func (s *ProductoStore) Count(ctx context.Context, filters store.ProductoFilters
 	return count
 }
 
-func (s *ProductoStore) List(ctx context.Context, offset, limit int, filters store.ProductoFilters) outputs.PaginatedResponse[outputs.ProductoResponse] {
+func (s *ProductoStore) List(ctx context.Context, offset, limit int, filters domain.ProductoFilters) ([]domain.Producto, bool) {
 	if offset < 0 {
 		offset = 0
 	}
@@ -65,11 +63,11 @@ func (s *ProductoStore) List(ctx context.Context, offset, limit int, filters sto
 
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		return outputs.PaginatedResponse[outputs.ProductoResponse]{Data: []outputs.ProductoResponse{}, Limit: limit, Offset: offset}
+		return nil, false
 	}
 	defer rows.Close()
 
-	data := []outputs.ProductoResponse{}
+	data := []domain.Producto{}
 	hasMore := false
 	for rows.Next() {
 		if len(data) == limit {
@@ -80,15 +78,10 @@ func (s *ProductoStore) List(ctx context.Context, offset, limit int, filters sto
 		if err != nil {
 			break
 		}
-		data = append(data, outputs.ToProductoResponse(p))
+		data = append(data, *p)
 	}
 
-	return outputs.PaginatedResponse[outputs.ProductoResponse]{
-		Data:    data,
-		Offset:  offset,
-		Limit:   limit,
-		HasMore: hasMore,
-	}
+	return data, hasMore
 }
 
 func (s *ProductoStore) FindByID(ctx context.Context, id int64) (*domain.Producto, error) {

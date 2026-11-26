@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"back/domain"
 	"back/domain/outputs"
 	"back/store"
 )
@@ -26,12 +27,16 @@ func NewReporteService(buses store.BusStore, ventas store.VentaStore) *ReporteSe
 	return &ReporteService{buses: buses, ventas: ventas}
 }
 
-func (s *ReporteService) Buses(ctx context.Context, filters store.BusFilters) outputs.ReporteBuses {
-	result := s.buses.List(ctx, 0, reportMaxRows, filters)
-	return buildBusesReport(result.Data, filters, "actual", 0)
+func (s *ReporteService) Buses(ctx context.Context, filters domain.BusFilters) outputs.ReporteBuses {
+	buses, _ := s.buses.List(ctx, 0, reportMaxRows, filters)
+	data := make([]outputs.BusResponse, 0, len(buses))
+	for i := range buses {
+		data = append(data, outputs.ToBusResponse(&buses[i]))
+	}
+	return buildBusesReport(data, filters, "actual", 0)
 }
 
-func (s *ReporteService) GeneratedBuses(count int, filters store.BusFilters) outputs.ReporteBuses {
+func (s *ReporteService) GeneratedBuses(count int, filters domain.BusFilters) outputs.ReporteBuses {
 	if count < 1 {
 		count = 1
 	}
@@ -41,7 +46,7 @@ func (s *ReporteService) GeneratedBuses(count int, filters store.BusFilters) out
 	return buildBusesReport(generateBuses(count, filters), filters, "generado", count)
 }
 
-func generateBuses(count int, filters store.BusFilters) []outputs.BusResponse {
+func generateBuses(count int, filters domain.BusFilters) []outputs.BusResponse {
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
 	now := time.Now()
 
@@ -131,7 +136,7 @@ func parseReportDay(value string) (time.Time, bool) {
 	return d, err == nil
 }
 
-func buildBusesReport(data []outputs.BusResponse, filters store.BusFilters, modo string, cantidad int) outputs.ReporteBuses {
+func buildBusesReport(data []outputs.BusResponse, filters domain.BusFilters, modo string, cantidad int) outputs.ReporteBuses {
 	resumen := outputs.ReporteBusesResumen{Total: len(data)}
 	porTipo := map[string]*outputs.ReporteBusesTipo{}
 	var capacidadTotal float64
@@ -189,7 +194,7 @@ func buildBusesReport(data []outputs.BusResponse, filters store.BusFilters, modo
 	}
 }
 
-func (s *ReporteService) Ventas(ctx context.Context, filters store.VentaFilters) outputs.ReporteVentas {
+func (s *ReporteService) Ventas(ctx context.Context, filters domain.VentaFilters) outputs.ReporteVentas {
 	ventas, _, _ := s.ventas.List(ctx, 0, reportMaxRows, filters)
 	total := s.ventas.Count(ctx, filters)
 

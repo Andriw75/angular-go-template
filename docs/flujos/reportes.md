@@ -232,7 +232,7 @@ JOB_TTL_MINUTES=30
 | Backend | `back/services/reportes.go`, `documentos.go`, `jobs.go` |
 | Backend | `back/infrastructure/report/pdf.go`, `excel.go` |
 | Backend | `back/api/handlers/venta.go`, `reporte.go`, `documento.go` |
-| Backend | `back/api/router.go`, `back/store/store.go`, `back/cmd/server/main.go` |
+| Backend | `back/api/router.go`, `back/store/documento.go`, `back/store/venta.go`, `back/cmd/server/main.go` |
 | Frontend | `front/src/app/components/dashboard/reportes/*` |
 | Frontend | `front/src/app/components/dashboard/ventas/*` |
 | Frontend | `front/src/app/services/reportes.service.ts`, `report-export.service.ts`, `ventas.service.ts` |

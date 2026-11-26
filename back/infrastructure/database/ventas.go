@@ -10,7 +10,6 @@ import (
 
 	"back/domain"
 	"back/domain/inputs"
-	"back/store"
 )
 
 type VentaStore struct {
@@ -269,7 +268,7 @@ func (s *VentaStore) loadItems(ctx context.Context, ventaID int64) ([]domain.Ven
 	return items, nil
 }
 
-func ventaWhere(f store.VentaFilters) (string, []any) {
+func ventaWhere(f domain.VentaFilters) (string, []any) {
 	var conds []string
 	var args []any
 	if f.Q != "" {
@@ -299,7 +298,7 @@ func ventaWhere(f store.VentaFilters) (string, []any) {
 	return " WHERE " + strings.Join(conds, " AND "), args
 }
 
-func (s *VentaStore) Count(ctx context.Context, filters store.VentaFilters) int {
+func (s *VentaStore) Count(ctx context.Context, filters domain.VentaFilters) int {
 	where, args := ventaWhere(filters)
 	var total int
 	if err := s.db.QueryRowContext(ctx, s.db.rebind(`SELECT COUNT(*) FROM ventas`+where), args...).Scan(&total); err != nil {
@@ -308,7 +307,7 @@ func (s *VentaStore) Count(ctx context.Context, filters store.VentaFilters) int 
 	return total
 }
 
-func (s *VentaStore) List(ctx context.Context, offset, limit int, filters store.VentaFilters) ([]domain.Venta, bool, error) {
+func (s *VentaStore) List(ctx context.Context, offset, limit int, filters domain.VentaFilters) ([]domain.Venta, bool, error) {
 	if offset < 0 {
 		offset = 0
 	}

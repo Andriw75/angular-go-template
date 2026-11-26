@@ -183,17 +183,6 @@ func (s *UserStore) FindAll(ctx context.Context) []domain.User {
 	return users
 }
 
-func (s *UserStore) IsValidPassword(ctx context.Context, crypt *auth.CryptManager, username, password string) (*domain.User, bool) {
-	user, err := s.FindByUsername(ctx, username)
-	if err != nil {
-		return nil, false
-	}
-	if !crypt.Verify(user.Password, password) {
-		return nil, false
-	}
-	return user, true
-}
-
 func (s *UserStore) scanUser(ctx context.Context, query string, arg any) (*domain.User, error) {
 	row := s.db.QueryRowContext(ctx, query, arg)
 	u, err := scanUserRow(row)

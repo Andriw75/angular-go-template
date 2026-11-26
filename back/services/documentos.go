@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"back/domain"
+	"back/domain/inputs"
 	"back/domain/outputs"
 	pdfreport "back/infrastructure/report"
 	"back/store"
@@ -102,7 +103,7 @@ func normalizeBusesParams(p BusesDocumentParams) (BusesDocumentParams, error) {
 }
 
 func (s *DocumentoService) busesReport(ctx context.Context, p BusesDocumentParams) outputs.ReporteBuses {
-	filters := store.BusFilters{Q: p.Q, Tipo: p.Tipo, Activo: p.Activo, Desde: p.Desde, Hasta: p.Hasta}
+	filters := domain.BusFilters{Q: p.Q, Tipo: p.Tipo, Activo: p.Activo, Desde: p.Desde, Hasta: p.Hasta}
 	if p.Modo == "generado" {
 		return s.reports.GeneratedBuses(p.Cantidad, filters)
 	}
@@ -168,7 +169,7 @@ func (s *DocumentoService) GenerateBuses(ctx context.Context, p BusesDocumentPar
 		progress(60)
 	}
 
-	input := store.DocumentoCreateInput{
+	input := inputs.DocumentoCreateInput{
 		Tipo: tipo, Serie: p.Serie, Politica: p.Politica, Estado: "emitido",
 		Plantilla: p.Plantilla, PlantillaVersion: DocumentTemplateVersion,
 		ParametrosHash: hash, ParametrosJSON: paramsJSON, SnapshotJSON: string(snapshot), UserID: userID,
@@ -251,7 +252,7 @@ func (s *DocumentoService) GenerateVenta(ctx context.Context, p VentaDocumentPar
 		progress(50)
 	}
 
-	input := store.DocumentoCreateInput{
+	input := inputs.DocumentoCreateInput{
 		Tipo: tipo, Serie: p.Serie, Politica: p.Politica, Estado: "emitido", Anio: ventaAnio(venta),
 		Plantilla: p.Plantilla, PlantillaVersion: DocumentTemplateVersion,
 		ParametrosHash: hash, ParametrosJSON: paramsJSON, SnapshotJSON: string(snapshot), UserID: userID,
