@@ -1,4 +1,5 @@
 import { Injectable, signal } from '@angular/core';
+import { environment } from '../../environments/environment';
 
 export interface Toast {
   id: number;
@@ -27,9 +28,15 @@ export class ToastService {
     this.toasts.update((t) => t.filter((toast) => toast.id !== id));
   }
 
-  private add(message: string, type: Toast['type']): void {
+  private add(
+    message: string,
+    type: Toast['type'],
+    durationMs = environment.TOAST.DURATION_MS,
+  ): void {
     const id = ++this.nextId;
     this.toasts.update((t) => [...t, { id, message, type }]);
-    setTimeout(() => this.remove(id), 4000);
+    if (durationMs > 0) {
+      setTimeout(() => this.remove(id), durationMs);
+    }
   }
 }
