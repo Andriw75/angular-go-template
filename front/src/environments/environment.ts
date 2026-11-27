@@ -9,6 +9,9 @@ export const environment = {
     // Si es false, hacer clic fuera del diálogo NO lo cierra.
     closeOnBackdrop: false,
   },
+  TOAST: {
+    DURATION_MS: 4000,
+  },
   SESSION: {
     COUNTDOWN_ENABLED: true,
     WARN_SECONDS: 60,
