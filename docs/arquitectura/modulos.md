@@ -94,6 +94,11 @@ Crea `back/infrastructure/database/<entidad>.go`:
 - Usa `translateDBError` para `sql.ErrNoRows` y violaciones de unicidad.
 - Procesa listados y filtros con `LOWER(...) LIKE` si el filtro es textual.
 - Si hay relación N:M, usa transacción y `replace...` como en usuarios.
+- Cualquier operación que toque más de una tabla (usuario+permisos, categoría+
+  productos+imágenes) debe ir en una transacción. Los archivos de disco se
+  eliminan **después** del commit.
+- Los métodos `List`/`Count`/`FindAll` devuelven `error`; no conviertas un fallo
+  de base de datos en una lista vacía.
 - Si hay archivos, coordina con `Storage` y las carpetas pública/privada.
 
 Añade la tabla en `back/infrastructure/database/schema.go` y, si corresponde,
@@ -119,6 +124,8 @@ Checklist del handler:
 - [ ] Usa `http.MaxBytesReader` para JSON (1 MiB es la convención).
 - [ ] Decodifica JSON con `decodeJSON(r, &input)`: recorta espacios de los
       campos de texto y respeta las contraseñas.
+- [ ] Valida en servidor el estado final con `services`/`handlers` según el
+      nivel del módulo (ver [validaciones.md](validaciones.md)).
 - [ ] Devuelve `201` al crear y `200` al actualizar/leer.
 - [ ] Usa `writeError(w, r, err)` para errores de negocio.
 - [ ] No filtres permisos solo en el frontend: la ruta debe exigirlos.

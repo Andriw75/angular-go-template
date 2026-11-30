@@ -91,7 +91,9 @@ GIF y fuentes está en
 Los diagramas son de **flujo de negocio**, no de arquitectura ni de clases. Para
 implementar un módulo nuevo usa la guía
 [docs/arquitectura/modulos.md](docs/arquitectura/modulos.md), que describe la
-vertical slice completa (backend, frontend, permisos, rutas y checklist).
+vertical slice completa (backend, frontend, permisos, rutas y checklist). Los
+niveles de validación (permisivo, estándar y estricto) están en
+[docs/arquitectura/validaciones.md](docs/arquitectura/validaciones.md).
 
 ## Mantenimiento de la documentación
 

@@ -13,16 +13,17 @@ template/
 
 ---
 
-## 1. Entorno del frontend (`front/src/environments/environment.ts`)
-
-Según el modo en que estés corriendo, usa una u otra configuración:
+## 1. Entorno del frontend
 
 ### Desarrollo (local)
+
+`front/src/environments/environment.ts` se usa con `ng serve` y apunta a la API
+directa:
 
 ```ts
 export const environment = {
   API_URL: 'http://localhost:8080', // Go API directa (CORS → localhost:4200)
-  MEDIA_URL: 'http://localhost:5000/template/public', // estáticos públicos
+  MEDIA_URL: 'http://localhost:5000/template/public',
 };
 ```
 
@@ -30,18 +31,24 @@ export const environment = {
 > público (archivos `publico` e imágenes de entidades activas) lo sirve nginx
 > desde `PUBLIC_DIR/public`; lo restringido lo sirve la API.
 
-### Producción / Deploy (IP absoluta del servidor)
+### Producción / Deploy
+
+El build de producción reemplaza `environment.ts` por
+`front/src/environments/environment.prod.ts` (configurado en `angular.json`).
+Ese archivo usa rutas relativas, así que funciona detrás de nginx sin editar
+IPs ni recompilar:
 
 ```ts
 export const environment = {
-  API_URL: 'http://<IP_LAN>:5000/template/api',     // proxy nginx → Go API
-  MEDIA_URL: 'http://<IP_LAN>:5000/template/public', // nginx estáticos
+  API_URL: '/template/api',
+  MEDIA_URL: '/template/public',
 };
 ```
 
-> En deploy **todo** pasa por nginx (puerto 5000): el frontend, los archivos públicos
-> y la API vía `/template/api/` (nginx hace proxy a `127.0.0.1:8080`).
-> Cambia `<IP_LAN>` por la IP real del servidor.
+Si la API vive en otro origen, edita `environment.prod.ts` antes del build.
+
+> En deploy **todo** pasa por nginx (puerto 5000): el frontend, los archivos
+> públicos y la API vía `/template/api/` (nginx hace proxy a `127.0.0.1:8080`).
 
 ---
 
@@ -118,8 +125,8 @@ Copiar el resultado a la carpeta que sirve nginx:
 Copy-Item -Recurse -Force .\dist\front\* "<RUTA_NGINX>\html\template\"
 ```
 
-> Asegúrate de que `front/src/environments/environment.ts` tenga la configuración
-> correcta (desarrollo o deploy) **antes** de compilar.
+> El build de producción usa `environment.prod.ts`; no necesitas editar
+> `environment.ts` para deploy.
 
 ---
 
