@@ -126,6 +126,9 @@ Checklist del handler:
       campos de texto y respeta las contraseñas.
 - [ ] Valida en servidor el estado final con `services`/`handlers` según el
       nivel del módulo (ver [validaciones.md](validaciones.md)).
+- [ ] Si el módulo cambia el esquema, añade una migración en
+      `back/infrastructure/database/migrations.go` (ver
+      [migraciones.md](migraciones.md)).
 - [ ] Devuelve `201` al crear y `200` al actualizar/leer.
 - [ ] Usa `writeError(w, r, err)` para errores de negocio.
 - [ ] No filtres permisos solo en el frontend: la ruta debe exigirlos.
