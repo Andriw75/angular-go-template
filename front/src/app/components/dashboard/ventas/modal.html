@@ -22,7 +22,7 @@
       <select (change)="addProduct($event)">
         <option value="">+ Agregar producto</option>
         @for (p of productos(); track p.id) {
-          <option [value]="p.id">{{ p.nombre }} · {{ p.precio.toFixed(2) }}</option>
+          <option [value]="p.id">{{ p.nombre }} · {{ p.precio.toFixed(2) }} · stock {{ p.stock }}</option>
         }
       </select>
       <button type="button" class="btn btn--secondary" (click)="addItem()">+ Ítem libre</button>

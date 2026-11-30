@@ -141,6 +141,11 @@ export class VentaModalComponent {
       this.error.set('Completa los ítems: descripción, cantidad y precio');
       return;
     }
+    const fraccionado = this.items.some((it) => it.producto_id != null && !Number.isInteger(it.cantidad));
+    if (fraccionado) {
+      this.error.set('La cantidad debe ser entera para productos con stock');
+      return;
+    }
 
     const input: VentaInput = {
       serie: this.serie,
