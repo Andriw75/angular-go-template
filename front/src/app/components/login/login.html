@@ -4,22 +4,28 @@
 
     <div class="inputGroup" [class.filled]="username()">
       <input
+        id="login-username"
+        name="username"
         type="text"
+        autocomplete="username"
         [value]="username()"
         (input)="username.set($any($event.target).value)"
         [disabled]="isLoading()"
       />
-      <label class="label">Usuario</label>
+      <label class="label" for="login-username">Usuario</label>
     </div>
 
     <div class="inputGroup" [class.filled]="password()">
       <input
+        id="login-password"
+        name="password"
         type="password"
+        autocomplete="current-password"
         [value]="password()"
         (input)="password.set($any($event.target).value)"
         [disabled]="isLoading()"
       />
-      <label class="label">Contraseña</label>
+      <label class="label" for="login-password">Contraseña</label>
     </div>
 
     @if (captchaEnabled() !== false) {
@@ -59,6 +65,7 @@
           autocomplete="off"
           spellcheck="false"
           maxlength="8"
+          aria-label="Código de verificación"
           placeholder="Escribe el código de la imagen"
           [value]="captchaAnswer()"
           (input)="captchaAnswer.set($any($event.target).value)"
