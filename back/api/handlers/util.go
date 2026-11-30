@@ -54,3 +54,6 @@ func isImageFileName(name string) bool {
 	}
 	return false
 }
+
+// ClientIP expone la IP normalizada para middleware de auditoría y handlers.
+func ClientIP(r *http.Request) string { return clientIP(r) }

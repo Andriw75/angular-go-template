@@ -60,12 +60,8 @@ func main() {
 	defer db.Close()
 
 	ctx := context.Background()
-	if err := db.EnsureSchema(ctx); err != nil {
-		slog.Error("failed to ensure database schema", "error", err)
-		os.Exit(1)
-	}
-	if err := db.ValidateSchema(ctx); err != nil {
-		slog.Error("database schema mismatch; server will not start", "error", err)
+	if err := db.Migrate(ctx); err != nil {
+		slog.Error("failed to migrate database schema", "error", err)
 		os.Exit(1)
 	}
 	if err := db.Seed(ctx, cryptManager, cfg); err != nil {
@@ -76,6 +72,7 @@ func main() {
 
 	activos := cache.NewActivosStore()
 	sseHub := handlers.NewSSEHub()
+	requestLogWriter := services.NewRequestLogWriter(database.NewRequestLogStore(db), 2048)
 
 	deps := &handlers.Dependencies{
 		Config:                cfg,
@@ -101,6 +98,7 @@ func main() {
 		SSEHub:                sseHub,
 		Storage:               storage.NewStorage(cfg.PrivateImagesDir()),
 		SlowQueryStore:        database.NewLabStore(db, handlers.NewLabNotifier(sseHub), 10, 5, 600, 2_000_000),
+		RequestLogWriter:      requestLogWriter,
 	}
 	seedActivos(deps.MensajeStore, activos)
 
@@ -159,6 +157,13 @@ func main() {
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		slog.Error("server forced to shutdown", "error", err)
+	}
+
+	// Vaciar la auditoría pendiente después de que dejen de entrar peticiones.
+	logCtx, cancelLog := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelLog()
+	if err := requestLogWriter.Close(logCtx); err != nil {
+		slog.Warn("no se pudo cerrar el escritor de request_logs", "error", err)
 	}
 
 	slog.Info("server stopped")

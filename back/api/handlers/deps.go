@@ -32,4 +32,5 @@ type Dependencies struct {
 	SSEHub                *SSEHub
 	InstalacionStore      store.InstalacionStore
 	SlowQueryStore        store.SlowQueryStore
+	RequestLogWriter      *services.RequestLogWriter
 }

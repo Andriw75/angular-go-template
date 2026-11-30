@@ -436,6 +436,9 @@ func (h *AuthHandler) AuthMiddleware(requiredPermission ...string) func(http.Han
 			}
 
 			ctx := WithClaims(r.Context(), claims)
+			if meta := RequestMetaFrom(ctx); meta != nil {
+				meta.UserID = claims.UserID
+			}
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
@@ -468,6 +471,9 @@ func (h *AuthHandler) OptionalAuthMiddleware() func(http.Handler) http.Handler {
 			h.ensureCSRFCookie(w, r)
 
 			ctx := WithClaims(r.Context(), claims)
+			if meta := RequestMetaFrom(ctx); meta != nil {
+				meta.UserID = claims.UserID
+			}
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

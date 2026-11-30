@@ -27,10 +27,6 @@ const ventaColumns = `id, serie, correlativo, codigo, cliente_nombre, cliente_do
 const ventaItemColumns = `id, venta_id, producto_id, descripcion, cantidad, precio_unitario,
 	descuento, impuesto_porcentaje, subtotal, impuesto, total`
 
-func round2(v float64) float64 {
-	return math.Round(v*100) / 100
-}
-
 func normalizeVenta(input inputs.VentaInput) (domain.Venta, error) {
 	if len(input.Items) == 0 {
 		return domain.Venta{}, domain.Validation("la venta debe tener al menos un item")
@@ -55,7 +51,7 @@ func normalizeVenta(input inputs.VentaInput) (domain.Venta, error) {
 	}
 
 	items := make([]domain.VentaItem, 0, len(input.Items))
-	var subtotal, descuento, impuesto, total float64
+	var subtotal, descuento, impuesto, total domain.Money
 	for _, it := range input.Items {
 		if it.Cantidad <= 0 {
 			return domain.Venta{}, domain.Validation("la cantidad debe ser mayor a cero")
@@ -73,28 +69,30 @@ func normalizeVenta(input inputs.VentaInput) (domain.Venta, error) {
 			return domain.Venta{}, domain.Validation("la descripcion del item es obligatoria")
 		}
 
-		base := it.Cantidad*it.PrecioUnitario - it.Descuento
-		if base < 0 {
+		precio := domain.MoneyFromFloat(it.PrecioUnitario)
+		descuentoLinea := domain.MoneyFromFloat(it.Descuento)
+		base := precio.MulFloat(it.Cantidad).Sub(descuentoLinea)
+		if base.IsNegative() {
 			return domain.Venta{}, domain.Validation("el descuento no puede superar el importe de la linea")
 		}
-		lineTax := base * it.ImpuestoPorcentaje / 100
-		lineTotal := base + lineTax
+		lineTax := base.MulFloat(it.ImpuestoPorcentaje / 100)
+		lineTotal := base.Add(lineTax)
 
-		subtotal += base
-		descuento += it.Descuento
-		impuesto += lineTax
-		total += lineTotal
+		subtotal = subtotal.Add(base)
+		descuento = descuento.Add(descuentoLinea)
+		impuesto = impuesto.Add(lineTax)
+		total = total.Add(lineTotal)
 
 		items = append(items, domain.VentaItem{
 			ProductoID:         it.ProductoID,
 			Descripcion:        strings.TrimSpace(it.Descripcion),
 			Cantidad:           it.Cantidad,
-			PrecioUnitario:     it.PrecioUnitario,
-			Descuento:          it.Descuento,
+			PrecioUnitario:     precio,
+			Descuento:          descuentoLinea,
 			ImpuestoPorcentaje: it.ImpuestoPorcentaje,
-			Subtotal:           round2(base),
-			Impuesto:           round2(lineTax),
-			Total:              round2(lineTotal),
+			Subtotal:           base,
+			Impuesto:           lineTax,
+			Total:              lineTotal,
 		})
 	}
 
@@ -105,10 +103,10 @@ func normalizeVenta(input inputs.VentaInput) (domain.Venta, error) {
 		ClienteDireccion: strings.TrimSpace(input.ClienteDireccion),
 		Fecha:            fecha,
 		Moneda:           moneda,
-		Subtotal:         round2(subtotal),
-		Descuento:        round2(descuento),
-		Impuesto:         round2(impuesto),
-		Total:            round2(total),
+		Subtotal:         subtotal,
+		Descuento:        descuento,
+		Impuesto:         impuesto,
+		Total:            total,
 		Estado:           "borrador",
 		Observaciones:    strings.TrimSpace(input.Observaciones),
 		Items:            items,
@@ -135,8 +133,8 @@ func (s *VentaStore) Create(ctx context.Context, input inputs.VentaInput, userID
 
 	err = tx.QueryRowContext(ctx, q,
 		venta.Serie, venta.ClienteNombre, venta.ClienteDocumento, venta.ClienteDireccion,
-		venta.Fecha.Format("2006-01-02"), venta.Moneda, venta.Subtotal, venta.Descuento,
-		venta.Impuesto, venta.Total, venta.Estado, venta.Observaciones, userID,
+		venta.Fecha.Format("2006-01-02"), venta.Moneda, venta.Subtotal.Cents(), venta.Descuento.Cents(),
+		venta.Impuesto.Cents(), venta.Total.Cents(), venta.Estado, venta.Observaciones, userID,
 		formatTime(now), formatTime(now),
 	).Scan(&venta.ID)
 	if err != nil {
@@ -161,8 +159,8 @@ func (s *VentaStore) insertItems(ctx context.Context, tx *sql.Tx, ventaID int64,
 		it := &items[i]
 		it.VentaID = ventaID
 		if err := tx.QueryRowContext(ctx, q,
-			ventaID, it.ProductoID, it.Descripcion, it.Cantidad, it.PrecioUnitario,
-			it.Descuento, it.ImpuestoPorcentaje, it.Subtotal, it.Impuesto, it.Total,
+			ventaID, it.ProductoID, it.Descripcion, it.Cantidad, it.PrecioUnitario.Cents(),
+			it.Descuento.Cents(), it.ImpuestoPorcentaje, it.Subtotal.Cents(), it.Impuesto.Cents(), it.Total.Cents(),
 		).Scan(&it.ID); err != nil {
 			return err
 		}
@@ -196,8 +194,8 @@ func (s *VentaStore) Update(ctx context.Context, id int64, input inputs.VentaInp
 		total = ?, observaciones = ?, actualizado_en = ? WHERE id = ?`)
 	if _, err := tx.ExecContext(ctx, q,
 		venta.Serie, venta.ClienteNombre, venta.ClienteDocumento, venta.ClienteDireccion,
-		venta.Fecha.Format("2006-01-02"), venta.Moneda, venta.Subtotal, venta.Descuento,
-		venta.Impuesto, venta.Total, venta.Observaciones, formatTime(now), id,
+		venta.Fecha.Format("2006-01-02"), venta.Moneda, venta.Subtotal.Cents(), venta.Descuento.Cents(),
+		venta.Impuesto.Cents(), venta.Total.Cents(), venta.Observaciones, formatTime(now), id,
 	); err != nil {
 		return domain.Venta{}, err
 	}
@@ -269,14 +267,20 @@ func (s *VentaStore) loadItems(ctx context.Context, ventaID int64) ([]domain.Ven
 
 func scanVentaItem(sc rowScanner) (*domain.VentaItem, error) {
 	var (
-		it         domain.VentaItem
-		productoID sql.NullInt64
+		it                                           domain.VentaItem
+		productoID                                   sql.NullInt64
+		precio, descuento, subtotal, impuesto, total int64
 	)
 	if err := sc.Scan(&it.ID, &it.VentaID, &productoID, &it.Descripcion, &it.Cantidad,
-		&it.PrecioUnitario, &it.Descuento, &it.ImpuestoPorcentaje, &it.Subtotal,
-		&it.Impuesto, &it.Total); err != nil {
+		&precio, &descuento, &it.ImpuestoPorcentaje, &subtotal,
+		&impuesto, &total); err != nil {
 		return nil, err
 	}
+	it.PrecioUnitario = domain.Money(precio)
+	it.Descuento = domain.Money(descuento)
+	it.Subtotal = domain.Money(subtotal)
+	it.Impuesto = domain.Money(impuesto)
+	it.Total = domain.Money(total)
 	if productoID.Valid {
 		v := productoID.Int64
 		it.ProductoID = &v
@@ -430,6 +434,25 @@ func (s *VentaStore) Emit(ctx context.Context, id int64) (domain.Venta, error) {
 		anio = t.Year()
 	}
 
+	items, err := ventaStockItems(ctx, tx, s.db, id)
+	if err != nil {
+		return domain.Venta{}, err
+	}
+	now := time.Now()
+	for _, item := range items {
+		res, err := tx.ExecContext(ctx, s.db.rebind(`UPDATE productos
+			SET stock = stock - ?, actualizado_en = ?
+			WHERE id = ? AND stock >= ?`),
+			item.Cantidad, formatTime(now), item.ProductoID, item.Cantidad)
+		if err != nil {
+			return domain.Venta{}, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return domain.Venta{}, domain.Conflict("stock_insuficiente",
+				fmt.Sprintf("stock insuficiente para el producto %d", item.ProductoID))
+		}
+	}
+
 	var correlativo int64
 	q := s.db.rebind(`INSERT INTO venta_secuencias (serie, anio, ultimo) VALUES (?, ?, 1)
 		ON CONFLICT (serie, anio) DO UPDATE SET ultimo = venta_secuencias.ultimo + 1
@@ -439,7 +462,6 @@ func (s *VentaStore) Emit(ctx context.Context, id int64) (domain.Venta, error) {
 	}
 	codigo := fmt.Sprintf("%s-%d-%06d", serie, anio, correlativo)
 
-	now := time.Now()
 	if _, err := tx.ExecContext(ctx, s.db.rebind(`UPDATE ventas SET serie = ?, correlativo = ?, codigo = ?,
 		estado = 'emitido', actualizado_en = ? WHERE id = ?`), serie, correlativo, codigo, formatTime(now), id); err != nil {
 		return domain.Venta{}, err
@@ -451,40 +473,104 @@ func (s *VentaStore) Emit(ctx context.Context, id int64) (domain.Venta, error) {
 }
 
 func (s *VentaStore) Annul(ctx context.Context, id int64, motivo string, userID int64) (domain.Venta, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.Venta{}, err
+	}
+	defer tx.Rollback()
+
+	var estado string
+	if err := tx.QueryRowContext(ctx, s.db.rebind(`SELECT estado FROM ventas WHERE id = ?`), id).Scan(&estado); err != nil {
+		return domain.Venta{}, err
+	}
+	if estado != "emitido" {
+		return domain.Venta{}, domain.Validation("solo se puede anular una venta emitida")
+	}
+
+	items, err := ventaStockItems(ctx, tx, s.db, id)
+	if err != nil {
+		return domain.Venta{}, err
+	}
 	now := time.Now()
-	var res sql.Result
-	var err error
+	for _, item := range items {
+		if _, err := tx.ExecContext(ctx, s.db.rebind(`UPDATE productos
+			SET stock = stock + ?, actualizado_en = ?
+			WHERE id = ?`), item.Cantidad, formatTime(now), item.ProductoID); err != nil {
+			return domain.Venta{}, err
+		}
+	}
+
 	if motivo != "" {
-		res, err = s.db.ExecContext(ctx, s.db.rebind(`UPDATE ventas SET estado = 'anulado',
-			observaciones = ?, actualizado_en = ? WHERE id = ? AND estado = 'emitido'`),
-			motivo, formatTime(now), id)
+		_, err = tx.ExecContext(ctx, s.db.rebind(`UPDATE ventas SET estado = 'anulado',
+			observaciones = ?, actualizado_en = ? WHERE id = ?`), motivo, formatTime(now), id)
 	} else {
-		res, err = s.db.ExecContext(ctx, s.db.rebind(`UPDATE ventas SET estado = 'anulado',
-			actualizado_en = ? WHERE id = ? AND estado = 'emitido'`), formatTime(now), id)
+		_, err = tx.ExecContext(ctx, s.db.rebind(`UPDATE ventas SET estado = 'anulado',
+			actualizado_en = ? WHERE id = ?`), formatTime(now), id)
 	}
 	if err != nil {
 		return domain.Venta{}, err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return domain.Venta{}, domain.Validation("solo se puede anular una venta emitida")
+	if err := tx.Commit(); err != nil {
+		return domain.Venta{}, err
 	}
 	return s.getVenta(ctx, id)
 }
 
+type ventaStockItem struct {
+	ProductoID int64
+	Cantidad   int64
+}
+
+// ventaStockItems devuelve cantidades enteras de los ítems asociados a un
+// producto. Las ventas sin producto_id no afectan inventario.
+func ventaStockItems(ctx context.Context, tx *sql.Tx, db *DB, ventaID int64) ([]ventaStockItem, error) {
+	q := db.rebind(`SELECT producto_id, cantidad FROM venta_items
+		WHERE venta_id = ? AND producto_id IS NOT NULL ORDER BY id`)
+	rows, err := tx.QueryContext(ctx, q, ventaID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var items []ventaStockItem
+	for rows.Next() {
+		var productoID int64
+		var cantidad float64
+		if err := rows.Scan(&productoID, &cantidad); err != nil {
+			return nil, err
+		}
+		entera := math.Round(cantidad)
+		if math.Abs(cantidad-entera) > 1e-9 {
+			return nil, domain.Validation("la cantidad debe ser entera para productos con stock")
+		}
+		if entera <= 0 {
+			return nil, domain.Validation("la cantidad debe ser mayor a cero")
+		}
+		items = append(items, ventaStockItem{ProductoID: productoID, Cantidad: int64(entera)})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 func scanVenta(sc rowScanner) (*domain.Venta, error) {
 	var (
-		v           domain.Venta
-		codigo      sql.NullString
-		fecha       string
-		creado      string
-		actualizado string
+		v                                    domain.Venta
+		codigo                               sql.NullString
+		fecha, creado, actualizado           string
+		subtotal, descuento, impuesto, total int64
 	)
 	if err := sc.Scan(&v.ID, &v.Serie, &v.Correlativo, &codigo, &v.ClienteNombre,
-		&v.ClienteDocumento, &v.ClienteDireccion, &fecha, &v.Moneda, &v.Subtotal,
-		&v.Descuento, &v.Impuesto, &v.Total, &v.Estado, &v.Observaciones,
+		&v.ClienteDocumento, &v.ClienteDireccion, &fecha, &v.Moneda, &subtotal,
+		&descuento, &impuesto, &total, &v.Estado, &v.Observaciones,
 		&v.UserID, &creado, &actualizado); err != nil {
 		return nil, err
 	}
+	v.Subtotal = domain.Money(subtotal)
+	v.Descuento = domain.Money(descuento)
+	v.Impuesto = domain.Money(impuesto)
+	v.Total = domain.Money(total)
 	if codigo.Valid {
 		v.Codigo = codigo.String
 	}

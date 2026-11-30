@@ -104,7 +104,7 @@ func (s *ProductoStore) Create(ctx context.Context, p domain.Producto) (domain.P
 	q := s.db.rebind(`INSERT INTO productos (nombre, descripcion, precio, stock, categoria_id, activo, creado_en, actualizado_en)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`)
 	err := s.db.QueryRowContext(ctx, q,
-		p.Nombre, p.Descripcion, p.Precio, p.Stock, p.CategoriaID, boolInt(p.Activo), formatTime(now), formatTime(now),
+		p.Nombre, p.Descripcion, moneyCents(p.Precio), p.Stock, p.CategoriaID, boolInt(p.Activo), formatTime(now), formatTime(now),
 	).Scan(&p.ID)
 	if err != nil {
 		return domain.Producto{}, err
@@ -119,7 +119,7 @@ func (s *ProductoStore) Update(ctx context.Context, id int64, p domain.Producto)
 	q := s.db.rebind(`UPDATE productos SET nombre = ?, descripcion = ?, precio = ?, stock = ?,
 		categoria_id = ?, activo = ?, actualizado_en = ? WHERE id = ? AND actualizado_en = ?`)
 	res, err := s.db.ExecContext(ctx, q,
-		p.Nombre, p.Descripcion, p.Precio, p.Stock, p.CategoriaID, boolInt(p.Activo), formatTime(now), id, formatTime(oldUpdated))
+		p.Nombre, p.Descripcion, moneyCents(p.Precio), p.Stock, p.CategoriaID, boolInt(p.Activo), formatTime(now), id, formatTime(oldUpdated))
 	if err != nil {
 		return err
 	}
@@ -197,13 +197,15 @@ func scanProducto(sc rowScanner) (*domain.Producto, error) {
 	var (
 		p           domain.Producto
 		activo      int64
+		precioCents int64
 		creado      string
 		actualizado string
 	)
-	if err := sc.Scan(&p.ID, &p.Nombre, &p.Descripcion, &p.Precio, &p.Stock,
+	if err := sc.Scan(&p.ID, &p.Nombre, &p.Descripcion, &precioCents, &p.Stock,
 		&p.CategoriaID, &activo, &creado, &actualizado); err != nil {
 		return nil, err
 	}
+	p.Precio = moneyFloat(precioCents)
 	p.Activo = intBool(activo)
 	p.CreadoEn = parseTime(creado)
 	p.ActualizadoEn = parseTime(actualizado)

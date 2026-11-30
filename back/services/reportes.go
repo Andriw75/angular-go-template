@@ -209,6 +209,7 @@ func (s *ReporteService) Ventas(ctx context.Context, filters domain.VentaFilters
 
 	resumen := outputs.ReporteVentasResumen{Total: total}
 	clientes := map[string]struct{}{}
+	var monto, impuesto domain.Money
 	for i := range ventas {
 		v := &ventas[i]
 		switch v.Estado {
@@ -217,14 +218,14 @@ func (s *ReporteService) Ventas(ctx context.Context, filters domain.VentaFilters
 		case "anulado":
 			resumen.Anuladas++
 		}
-		resumen.MontoTotal += v.Total
-		resumen.ImpuestoTotal += v.Impuesto
+		monto = monto.Add(v.Total)
+		impuesto = impuesto.Add(v.Impuesto)
 		if v.ClienteNombre != "" {
 			clientes[v.ClienteNombre] = struct{}{}
 		}
 	}
-	resumen.MontoTotal = round2(resumen.MontoTotal)
-	resumen.ImpuestoTotal = round2(resumen.ImpuestoTotal)
+	resumen.MontoTotal = monto.Float64()
+	resumen.ImpuestoTotal = impuesto.Float64()
 	resumen.Clientes = len(clientes)
 
 	return outputs.ReporteVentas{

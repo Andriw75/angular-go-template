@@ -8,12 +8,12 @@ type VentaItem struct {
 	ProductoID         *int64
 	Descripcion        string
 	Cantidad           float64
-	PrecioUnitario     float64
-	Descuento          float64
+	PrecioUnitario     Money
+	Descuento          Money
 	ImpuestoPorcentaje float64
-	Subtotal           float64
-	Impuesto           float64
-	Total              float64
+	Subtotal           Money
+	Impuesto           Money
+	Total              Money
 }
 
 type Venta struct {
@@ -26,10 +26,10 @@ type Venta struct {
 	ClienteDireccion string
 	Fecha            time.Time
 	Moneda           string
-	Subtotal         float64
-	Descuento        float64
-	Impuesto         float64
-	Total            float64
+	Subtotal         Money
+	Descuento        Money
+	Impuesto         Money
+	Total            Money
 	Estado           string
 	Observaciones    string
 	UserID           int64
