@@ -211,8 +211,9 @@ de larga duración, usar `http.NewResponseController(w).SetWriteDeadline`.
   5 min en archivos. `/sse` y `/lab` quedan sin timeout por ser largos.
 - CORS por allowlist (`CORS_ORIGIN` admite lista separada por comas), con
   `Vary: Origin` y sin reflejar orígenes no configurados.
-- Logging: el logger de peticiones registra solo el path, nunca la query string,
-  para no almacenar búsquedas con PII.
+- Logging: el logger de peticiones registra método, ruta, estado, duración, IP
+  y usuario (nunca la query string) para no almacenar búsquedas con PII. La tabla
+  `request_logs` debe tener una política de retención (por ejemplo, 90 días).
 - Respuestas JSON y descargas sensibles llevan `Cache-Control: no-store`.
 
 ---

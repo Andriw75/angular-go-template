@@ -76,6 +76,8 @@ Con `air` (backend) y `ng serve` (frontend) los cambios se recargan solos.
   [docs/arquitectura/modulos.md](docs/arquitectura/modulos.md).
 - Validaciones y perfiles (permisivo/estándar/estricto):
   [docs/arquitectura/validaciones.md](docs/arquitectura/validaciones.md).
+- Migraciones, claves únicas y auditoría de peticiones:
+  [docs/arquitectura/migraciones.md](docs/arquitectura/migraciones.md).
 - Flujos de negocio: [docs/flujos/](docs/flujos/).
 - Reglas y decisiones de seguridad: [SECURITY.md](SECURITY.md).
 - Diagramas: [docs/diagramas/README.md](docs/diagramas/README.md).

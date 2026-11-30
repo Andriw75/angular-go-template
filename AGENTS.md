@@ -93,7 +93,9 @@ implementar un módulo nuevo usa la guía
 [docs/arquitectura/modulos.md](docs/arquitectura/modulos.md), que describe la
 vertical slice completa (backend, frontend, permisos, rutas y checklist). Los
 niveles de validación (permisivo, estándar y estricto) están en
-[docs/arquitectura/validaciones.md](docs/arquitectura/validaciones.md).
+[docs/arquitectura/validaciones.md](docs/arquitectura/validaciones.md). Las
+migraciones, claves únicas y auditoría HTTP están en
+[docs/arquitectura/migraciones.md](docs/arquitectura/migraciones.md).
 
 ## Mantenimiento de la documentación
 
