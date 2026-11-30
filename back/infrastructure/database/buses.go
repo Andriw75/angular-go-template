@@ -52,16 +52,16 @@ func busWhere(f domain.BusFilters) (string, []any) {
 	return " WHERE " + strings.Join(conds, " AND "), args
 }
 
-func (s *BusStore) Count(ctx context.Context, filters domain.BusFilters) int64 {
+func (s *BusStore) Count(ctx context.Context, filters domain.BusFilters) (int64, error) {
 	where, args := busWhere(filters)
 	var count int64
 	if err := s.db.QueryRowContext(ctx, s.db.rebind(`SELECT COUNT(*) FROM buses`+where), args...).Scan(&count); err != nil {
-		return 0
+		return 0, err
 	}
-	return count
+	return count, nil
 }
 
-func (s *BusStore) List(ctx context.Context, offset, limit int, filters domain.BusFilters) ([]domain.Bus, bool) {
+func (s *BusStore) List(ctx context.Context, offset, limit int, filters domain.BusFilters) ([]domain.Bus, bool, error) {
 	if offset < 0 {
 		offset = 0
 	}
@@ -75,7 +75,7 @@ func (s *BusStore) List(ctx context.Context, offset, limit int, filters domain.B
 
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		return nil, false
+		return nil, false, err
 	}
 	defer rows.Close()
 
@@ -88,12 +88,15 @@ func (s *BusStore) List(ctx context.Context, offset, limit int, filters domain.B
 		}
 		b, err := scanBus(rows)
 		if err != nil {
-			break
+			return nil, false, err
 		}
 		data = append(data, *b)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
 
-	return data, hasMore
+	return data, hasMore, nil
 }
 
 func (s *BusStore) FindByID(ctx context.Context, id int64) (*domain.Bus, error) {

@@ -23,7 +23,10 @@ const mensajeColumns = `id, telefono, hora_solicitada, hora_desactivacion, usuar
 func (s *MensajeStore) Create(ctx context.Context, input inputs.MensajeInput, now time.Time) (domain.MensajePendiente, error) {
 	horaDesac, err := time.Parse(time.RFC3339, input.HoraDesactivacion)
 	if err != nil {
-		horaDesac, _ = time.Parse("2006-01-02T15:04", input.HoraDesactivacion)
+		horaDesac, err = time.Parse("2006-01-02T15:04", input.HoraDesactivacion)
+	}
+	if err != nil {
+		return domain.MensajePendiente{}, domain.Validation("hora_desactivacion debe ser una fecha y hora válida")
 	}
 
 	m := domain.MensajePendiente{
@@ -104,10 +107,10 @@ func (s *MensajeStore) FindByID(ctx context.Context, id int64) (*domain.MensajeP
 	return scanMensaje(s.db.QueryRowContext(ctx, q, id))
 }
 
-func (s *MensajeStore) FindAll(ctx context.Context) []domain.MensajePendiente {
+func (s *MensajeStore) FindAll(ctx context.Context) ([]domain.MensajePendiente, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+mensajeColumns+` FROM mensajes_pendientes ORDER BY id`)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer rows.Close()
 
@@ -115,14 +118,17 @@ func (s *MensajeStore) FindAll(ctx context.Context) []domain.MensajePendiente {
 	for rows.Next() {
 		m, err := scanMensaje(rows)
 		if err != nil {
-			return out
+			return nil, err
 		}
 		out = append(out, *m)
 	}
-	return out
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
-func (s *MensajeStore) ListPasadas(ctx context.Context, offset, limit int) ([]domain.MensajePendiente, bool) {
+func (s *MensajeStore) ListPasadas(ctx context.Context, offset, limit int) ([]domain.MensajePendiente, bool, error) {
 	if offset < 0 {
 		offset = 0
 	}
@@ -134,7 +140,7 @@ func (s *MensajeStore) ListPasadas(ctx context.Context, offset, limit int) ([]do
 		WHERE estado = 'finalizado' ORDER BY hora_solicitada DESC LIMIT ? OFFSET ?`)
 	rows, err := s.db.QueryContext(ctx, q, limit+1, offset)
 	if err != nil {
-		return []domain.MensajePendiente{}, false
+		return nil, false, err
 	}
 	defer rows.Close()
 
@@ -147,19 +153,22 @@ func (s *MensajeStore) ListPasadas(ctx context.Context, offset, limit int) ([]do
 		}
 		m, err := scanMensaje(rows)
 		if err != nil {
-			break
+			return nil, false, err
 		}
 		out = append(out, *m)
 	}
-	return out, hasMore
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	return out, hasMore, nil
 }
 
-func (s *MensajeStore) CountPasadas(ctx context.Context) int {
+func (s *MensajeStore) CountPasadas(ctx context.Context) (int, error) {
 	var count int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM mensajes_pendientes WHERE estado = 'finalizado'`).Scan(&count); err != nil {
-		return 0
+		return 0, err
 	}
-	return count
+	return count, nil
 }
 
 func scanMensaje(sc rowScanner) (*domain.MensajePendiente, error) {

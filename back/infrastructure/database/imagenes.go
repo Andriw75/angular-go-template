@@ -41,10 +41,10 @@ func (s *ImagenStore) Add(ctx context.Context, tipo string, entidadID int64, fil
 	return img, nil
 }
 
-func (s *ImagenStore) ListAll(ctx context.Context) []domain.Imagen {
+func (s *ImagenStore) ListAll(ctx context.Context) ([]domain.Imagen, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+imagenColumns+` FROM imagenes ORDER BY id`)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer rows.Close()
 
@@ -52,11 +52,14 @@ func (s *ImagenStore) ListAll(ctx context.Context) []domain.Imagen {
 	for rows.Next() {
 		img, err := scanImagen(rows)
 		if err != nil {
-			return out
+			return nil, err
 		}
 		out = append(out, *img)
 	}
-	return out
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (s *ImagenStore) ListByEntidad(ctx context.Context, tipo string, entidadID int64) []domain.Imagen {
@@ -127,17 +130,6 @@ func (s *ImagenStore) Delete(ctx context.Context, id int64) error {
 		return sql.ErrNoRows
 	}
 	return nil
-}
-
-func (s *ImagenStore) DeleteByEntidad(ctx context.Context, tipo string, entidadID int64) []string {
-	existing := s.ListByEntidad(ctx, tipo, entidadID)
-	files := make([]string, 0, len(existing))
-	for _, img := range existing {
-		files = append(files, img.FileName)
-	}
-	_, _ = s.db.ExecContext(ctx,
-		s.db.rebind(`DELETE FROM imagenes WHERE tipo = ? AND entidad_id = ?`), tipo, entidadID)
-	return files
 }
 
 func scanImagen(sc rowScanner) (*domain.Imagen, error) {

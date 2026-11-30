@@ -54,7 +54,12 @@ func (h *VentaHandler) List(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *VentaHandler) Count(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, h.deps.VentaStore.Count(r.Context(), parseVentaFilters(r)))
+	count, err := h.deps.VentaStore.Count(r.Context(), parseVentaFilters(r))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, count)
 }
 
 func (h *VentaHandler) GetByID(w http.ResponseWriter, r *http.Request) {
@@ -83,6 +88,18 @@ func (h *VentaHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input.Serie = serie
+	input.Moneda = strings.ToUpper(strings.TrimSpace(input.Moneda))
+	if input.Moneda == "" {
+		input.Moneda = "PEN"
+	}
+	if err := validateVenta(input); err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
+	}
+	if err := validateVentaProductos(r.Context(), h.deps.ProductoStore, input.Items); err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
+	}
 
 	claims := GetClaims(r.Context())
 	var userID int64
@@ -115,6 +132,18 @@ func (h *VentaHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input.Serie = serie
+	input.Moneda = strings.ToUpper(strings.TrimSpace(input.Moneda))
+	if input.Moneda == "" {
+		input.Moneda = "PEN"
+	}
+	if err := validateVenta(input); err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
+	}
+	if err := validateVentaProductos(r.Context(), h.deps.ProductoStore, input.Items); err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
+	}
 	venta, err := h.deps.VentaStore.Update(r.Context(), id, input)
 	if err != nil {
 		writeError(w, r, err)

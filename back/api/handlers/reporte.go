@@ -69,17 +69,25 @@ func reportMode(r *http.Request) (string, int) {
 	return mode, count
 }
 
-func (h *ReporteHandler) busesReport(r *http.Request) outputs.ReporteBuses {
+func (h *ReporteHandler) busesReport(r *http.Request) (outputs.ReporteBuses, error) {
 	mode, count := reportMode(r)
 	filters := parseBusReportFilters(r)
+	if err := validateDateRange("desde", "hasta", filters.Desde, filters.Hasta); err != nil {
+		return outputs.ReporteBuses{}, domain.Validation(err.Error())
+	}
 	if mode == "generado" {
-		return h.svc.GeneratedBuses(count, filters)
+		return h.svc.GeneratedBuses(count, filters), nil
 	}
 	return h.svc.Buses(r.Context(), filters)
 }
 
 func (h *ReporteHandler) Buses(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, h.busesReport(r))
+	rep, err := h.busesReport(r)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
 }
 
 func (h *ReporteHandler) BusesCount(w http.ResponseWriter, r *http.Request) {
@@ -88,15 +96,45 @@ func (h *ReporteHandler) BusesCount(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]int{"total": count})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]int64{"total": h.deps.BusStore.Count(r.Context(), parseBusReportFilters(r))})
+	filters := parseBusReportFilters(r)
+	if err := validateDateRange("desde", "hasta", filters.Desde, filters.Hasta); err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
+	}
+	total, err := h.deps.BusStore.Count(r.Context(), filters)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int64{"total": total})
 }
 
 func (h *ReporteHandler) Ventas(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, h.svc.Ventas(r.Context(), parseVentaReportFilters(r)))
+	filters := parseVentaReportFilters(r)
+	if err := validateDateRange("desde", "hasta", filters.Desde, filters.Hasta); err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
+	}
+	rep, err := h.svc.Ventas(r.Context(), filters)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
 }
 
 func (h *ReporteHandler) VentasCount(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]int{"total": h.deps.VentaStore.Count(r.Context(), parseVentaReportFilters(r))})
+	filters := parseVentaReportFilters(r)
+	if err := validateDateRange("desde", "hasta", filters.Desde, filters.Hasta); err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
+	}
+	total, err := h.deps.VentaStore.Count(r.Context(), filters)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"total": total})
 }
 
 func writeDownload(w http.ResponseWriter, data []byte, contentType, filename string) {
@@ -110,7 +148,15 @@ func writeDownload(w http.ResponseWriter, data []byte, contentType, filename str
 
 func (h *ReporteHandler) BusesPDF(w http.ResponseWriter, r *http.Request) {
 	template := r.URL.Query().Get("template")
-	rep := h.busesReport(r)
+	if err := validateBusTemplate(template); err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
+	}
+	rep, err := h.busesReport(r)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
 	data, err := pdfreport.GenerateBusesPDF(rep, template)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "error al generar PDF")
@@ -120,7 +166,11 @@ func (h *ReporteHandler) BusesPDF(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *ReporteHandler) BusesXLSX(w http.ResponseWriter, r *http.Request) {
-	rep := h.busesReport(r)
+	rep, err := h.busesReport(r)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
 	data, err := pdfreport.GenerateBusesExcel(rep)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "error al generar Excel")
@@ -140,7 +190,12 @@ func (h *ReporteHandler) VentaPDF(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusNotFound, "venta not found")
 		return
 	}
-	data, err := pdfreport.GenerateVentaPDF(outputs.ToVentaResponse(venta), r.URL.Query().Get("template"))
+	template := r.URL.Query().Get("template")
+	if err := validateVentaTemplate(template); err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
+	}
+	data, err := pdfreport.GenerateVentaPDF(outputs.ToVentaResponse(venta), template)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "error al generar PDF")
 		return

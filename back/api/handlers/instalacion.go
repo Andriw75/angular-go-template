@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -20,7 +21,11 @@ func NewInstalacionHandler(deps *Dependencies) *InstalacionHandler {
 }
 
 func (h *InstalacionHandler) List(w http.ResponseWriter, r *http.Request) {
-	items := h.deps.InstalacionStore.List(r.Context())
+	items, err := h.deps.InstalacionStore.List(r.Context())
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
 	if items == nil {
 		items = []domain.Instalacion{}
 	}
@@ -54,6 +59,10 @@ func (h *InstalacionHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if input.Serial == "" {
 		input.Serial = "SN-" + strconv.FormatInt(time.Now().UnixMilli(), 10)
 	}
+	input.Tipo = strings.ToUpper(strings.TrimSpace(input.Tipo))
+	input.Estado = strings.ToUpper(strings.TrimSpace(input.Estado))
+	input.Zona = strings.ToUpper(strings.TrimSpace(input.Zona))
+	input.Serial = strings.ToUpper(strings.TrimSpace(input.Serial))
 
 	inst := domain.Instalacion{
 		Tipo:             input.Tipo,
@@ -80,6 +89,10 @@ func (h *InstalacionHandler) Create(w http.ResponseWriter, r *http.Request) {
 		Bateria:          input.Bateria,
 		Potencia:         input.Potencia,
 		Contacto:         input.Contacto,
+	}
+	if err := validateInstalacion(inst); err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
 	}
 
 	created, err := h.deps.InstalacionStore.Create(r.Context(), inst)
@@ -155,6 +168,15 @@ func (h *InstalacionHandler) Update(w http.ResponseWriter, r *http.Request) {
 	// Permite limpiar ultima_conexion enviando null.
 	if input.UltimaConexion != nil {
 		existing.UltimaConexion = *input.UltimaConexion
+	}
+
+	existing.Tipo = strings.ToUpper(strings.TrimSpace(existing.Tipo))
+	existing.Estado = strings.ToUpper(strings.TrimSpace(existing.Estado))
+	existing.Zona = strings.ToUpper(strings.TrimSpace(existing.Zona))
+	existing.Serial = strings.ToUpper(strings.TrimSpace(existing.Serial))
+	if err := validateInstalacion(*existing); err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
 	}
 
 	if err := h.deps.InstalacionStore.Update(r.Context(), id, *existing); err != nil {

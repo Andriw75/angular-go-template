@@ -40,16 +40,16 @@ func productoWhere(f domain.ProductoFilters) (string, []any) {
 	return " WHERE " + strings.Join(conds, " AND "), args
 }
 
-func (s *ProductoStore) Count(ctx context.Context, filters domain.ProductoFilters) int64 {
+func (s *ProductoStore) Count(ctx context.Context, filters domain.ProductoFilters) (int64, error) {
 	where, args := productoWhere(filters)
 	var count int64
 	if err := s.db.QueryRowContext(ctx, s.db.rebind(`SELECT COUNT(*) FROM productos`+where), args...).Scan(&count); err != nil {
-		return 0
+		return 0, err
 	}
-	return count
+	return count, nil
 }
 
-func (s *ProductoStore) List(ctx context.Context, offset, limit int, filters domain.ProductoFilters) ([]domain.Producto, bool) {
+func (s *ProductoStore) List(ctx context.Context, offset, limit int, filters domain.ProductoFilters) ([]domain.Producto, bool, error) {
 	if offset < 0 {
 		offset = 0
 	}
@@ -63,7 +63,7 @@ func (s *ProductoStore) List(ctx context.Context, offset, limit int, filters dom
 
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		return nil, false
+		return nil, false, err
 	}
 	defer rows.Close()
 
@@ -76,12 +76,15 @@ func (s *ProductoStore) List(ctx context.Context, offset, limit int, filters dom
 		}
 		p, err := scanProducto(rows)
 		if err != nil {
-			break
+			return nil, false, err
 		}
 		data = append(data, *p)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
 
-	return data, hasMore
+	return data, hasMore, nil
 }
 
 func (s *ProductoStore) FindByID(ctx context.Context, id int64) (*domain.Producto, error) {
@@ -126,31 +129,51 @@ func (s *ProductoStore) Update(ctx context.Context, id int64, p domain.Producto)
 	return nil
 }
 
-func (s *ProductoStore) Delete(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, s.db.rebind(`DELETE FROM productos WHERE id = ?`), id)
+// DeleteCascade borra el producto y sus imágenes en una transacción y devuelve
+// los archivos que el handler debe eliminar del disco después del commit.
+func (s *ProductoStore) DeleteCascade(ctx context.Context, id int64) ([]string, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	files, err := queryStrings(ctx, tx, s.db,
+		`SELECT file_name FROM imagenes WHERE tipo = 'producto' AND entidad_id = ?`, id)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, s.db.rebind(
+		`DELETE FROM imagenes WHERE tipo = 'producto' AND entidad_id = ?`), id); err != nil {
+		return nil, err
+	}
+	res, err := tx.ExecContext(ctx, s.db.rebind(`DELETE FROM productos WHERE id = ?`), id)
+	if err != nil {
+		return nil, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return domain.NotFound("producto no encontrado")
+		return nil, domain.NotFound("producto no encontrado")
 	}
-	return nil
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return files, nil
 }
 
-func (s *ProductoStore) CountByCategoria(ctx context.Context, categoriaID int64) int64 {
+func (s *ProductoStore) CountByCategoria(ctx context.Context, categoriaID int64) (int64, error) {
 	var count int64
 	q := s.db.rebind(`SELECT COUNT(*) FROM productos WHERE categoria_id = ?`)
 	if err := s.db.QueryRowContext(ctx, q, categoriaID).Scan(&count); err != nil {
-		return 0
+		return 0, err
 	}
-	return count
+	return count, nil
 }
 
-func (s *ProductoStore) ListByCategoria(ctx context.Context, categoriaID int64) []domain.Producto {
+func (s *ProductoStore) ListByCategoria(ctx context.Context, categoriaID int64) ([]domain.Producto, error) {
 	q := s.db.rebind(`SELECT ` + productoColumns + ` FROM productos WHERE categoria_id = ? ORDER BY id`)
 	rows, err := s.db.QueryContext(ctx, q, categoriaID)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer rows.Close()
 
@@ -158,15 +181,16 @@ func (s *ProductoStore) ListByCategoria(ctx context.Context, categoriaID int64) 
 	for rows.Next() {
 		p, err := scanProducto(rows)
 		if err != nil {
-			return out
+			return nil, err
 		}
 		out = append(out, *p)
 	}
-	return out
+	return out, rows.Err()
 }
 
-func (s *ProductoStore) DeleteByCategoria(ctx context.Context, categoriaID int64) {
-	_, _ = s.db.ExecContext(ctx, s.db.rebind(`DELETE FROM productos WHERE categoria_id = ?`), categoriaID)
+func (s *ProductoStore) DeleteByCategoria(ctx context.Context, categoriaID int64) error {
+	_, err := s.db.ExecContext(ctx, s.db.rebind(`DELETE FROM productos WHERE categoria_id = ?`), categoriaID)
+	return err
 }
 
 func scanProducto(sc rowScanner) (*domain.Producto, error) {

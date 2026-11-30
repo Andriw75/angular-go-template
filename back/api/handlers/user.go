@@ -21,7 +21,11 @@ func NewUserHandler(deps *Dependencies) *UserHandler {
 }
 
 func (h *UserHandler) List(w http.ResponseWriter, r *http.Request) {
-	users := h.deps.UserStore.FindAll(r.Context())
+	users, err := h.deps.UserStore.FindAll(r.Context())
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
 	result := make([]outputs.UserResponse, 0, len(users))
 	for _, u := range users {
 		result = append(result, outputs.ToUserResponse(&u))
@@ -57,7 +61,7 @@ func (h *UserHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, domain.Validation("username, email and password are required"))
 		return
 	}
-	if err := services.ValidatePasswordForUser(input.Username, input.Password); err != nil {
+	if err := validateUserCreate(input); err != nil {
 		writeError(w, r, domain.Validation(err.Error()))
 		return
 	}
@@ -85,6 +89,11 @@ func (h *UserHandler) Update(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := decodeJSON(r, &input); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	if err := validateUserUpdate(input); err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
 		return
 	}
 
@@ -117,7 +126,11 @@ func (h *UserHandler) Update(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	updated, _ := h.deps.UserStore.FindByID(r.Context(), id)
+	updated, err := h.deps.UserStore.FindByID(r.Context(), id)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, outputs.ToUserResponse(updated))
 }
 

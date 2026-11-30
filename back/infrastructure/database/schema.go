@@ -30,6 +30,8 @@ func schema(d Dialect) []string {
 			PRIMARY KEY (user_id, permission_id)
 		)`,
 
+		`CREATE INDEX IF NOT EXISTS idx_user_permissions_permission ON user_permissions (permission_id)`,
+
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS buses (
 			id %s,
 			placa TEXT NOT NULL,
@@ -50,6 +52,9 @@ func schema(d Dialect) []string {
 			actualizado_en TEXT NOT NULL
 		)`, pk, flt, flt),
 
+		`CREATE INDEX IF NOT EXISTS idx_buses_activo_tipo ON buses (activo, tipo)`,
+		`CREATE INDEX IF NOT EXISTS idx_buses_fecha_compra ON buses (fecha_compra)`,
+
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS mensajes_pendientes (
 			id %s,
 			telefono TEXT NOT NULL,
@@ -61,6 +66,9 @@ func schema(d Dialect) []string {
 			creado_en TEXT NOT NULL,
 			actualizado_en TEXT NOT NULL
 		)`, pk),
+
+		`CREATE INDEX IF NOT EXISTS idx_mensajes_estado_telefono ON mensajes_pendientes (estado, telefono)`,
+		`CREATE INDEX IF NOT EXISTS idx_mensajes_hora_solicitada ON mensajes_pendientes (hora_solicitada)`,
 
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS categorias (
 			id %s,
@@ -82,6 +90,9 @@ func schema(d Dialect) []string {
 			creado_en TEXT NOT NULL,
 			actualizado_en TEXT NOT NULL
 		)`, pk, flt),
+
+		`CREATE INDEX IF NOT EXISTS idx_productos_categoria ON productos (categoria_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_productos_activo ON productos (activo)`,
 
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS imagenes (
 			id %s,
@@ -106,6 +117,7 @@ func schema(d Dialect) []string {
 		)`, pk),
 
 		`CREATE INDEX IF NOT EXISTS idx_archivos_user ON archivos (user_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_archivos_visibilidad_user ON archivos (visibilidad, user_id)`,
 
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS instalaciones (
 			id %s,
@@ -157,6 +169,11 @@ func schema(d Dialect) []string {
 			creado_en TEXT NOT NULL,
 			actualizado_en TEXT NOT NULL
 		)`, pk, flt, flt, flt, flt),
+
+		`CREATE INDEX IF NOT EXISTS idx_ventas_fecha ON ventas (fecha)`,
+		`CREATE INDEX IF NOT EXISTS idx_ventas_estado ON ventas (estado)`,
+		`CREATE INDEX IF NOT EXISTS idx_ventas_serie ON ventas (serie)`,
+		`CREATE INDEX IF NOT EXISTS idx_ventas_user ON ventas (user_id)`,
 
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS venta_items (
 			id %s,
@@ -219,6 +236,9 @@ func schema(d Dialect) []string {
 		)`, pk),
 
 		`CREATE INDEX IF NOT EXISTS idx_documento_archivos_doc ON documento_archivos (documento_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_documentos_tipo_estado ON documentos (tipo, estado)`,
+		`CREATE INDEX IF NOT EXISTS idx_documentos_serie ON documentos (serie)`,
+		`CREATE INDEX IF NOT EXISTS idx_documentos_creado ON documentos (creado_en)`,
 
 		`CREATE TABLE IF NOT EXISTS documento_secuencias (
 			tipo TEXT NOT NULL,
@@ -236,5 +256,7 @@ func schema(d Dialect) []string {
 			user_id BIGINT NOT NULL DEFAULT 0,
 			creado_en TEXT NOT NULL
 		)`, pk),
+
+		`CREATE INDEX IF NOT EXISTS idx_documento_eventos_doc ON documento_eventos (documento_id)`,
 	}
 }

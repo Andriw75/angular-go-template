@@ -20,23 +20,26 @@ const instalacionColumns = `id, tipo, nombre, estado, lat, lng, direccion, zona,
 	descripcion, fabricante, modelo, instalador, proveedor, ultima_conexion, firmware, ip, mac,
 	resolucion, contenido, senal, bateria, potencia, contacto, creado_en, actualizado_en`
 
-func (s *InstalacionStore) List(ctx context.Context) []domain.Instalacion {
+func (s *InstalacionStore) List(ctx context.Context) ([]domain.Instalacion, error) {
 	out := make([]domain.Instalacion, 0)
 
 	rows, err := s.db.QueryContext(ctx, `SELECT `+instalacionColumns+` FROM instalaciones ORDER BY id`)
 	if err != nil {
-		return out
+		return nil, err
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		i, err := scanInstalacion(rows)
 		if err != nil {
-			return out
+			return nil, err
 		}
 		out = append(out, *i)
 	}
-	return out
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (s *InstalacionStore) FindByID(ctx context.Context, id int64) (*domain.Instalacion, error) {

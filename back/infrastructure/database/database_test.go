@@ -1,0 +1,210 @@
+package database
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+
+	"back/domain"
+	"back/domain/inputs"
+	"back/infrastructure/auth"
+	"back/services"
+)
+
+func newTestDB(t *testing.T) *DB {
+	t.Helper()
+
+	cfg := &services.Config{
+		DBType: "sqlite",
+		DBPath: filepath.Join(t.TempDir(), "test.db"),
+	}
+	db, err := Open(cfg)
+	if err != nil {
+		t.Fatalf("abrir sqlite: %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+
+	ctx := context.Background()
+	if err := db.EnsureSchema(ctx); err != nil {
+		t.Fatalf("crear esquema: %v", err)
+	}
+	if err := db.ValidateSchema(ctx); err != nil {
+		t.Fatalf("validar esquema: %v", err)
+	}
+	if err := db.Seed(ctx, auth.NewCryptManager(), cfg); err != nil {
+		t.Fatalf("sembrar permisos: %v", err)
+	}
+	return db
+}
+
+func countRows(t *testing.T, db *DB, table string) int {
+	t.Helper()
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&count); err != nil {
+		t.Fatalf("contar %s: %v", table, err)
+	}
+	return count
+}
+
+func TestUserCreateRollsBackOnInvalidPermission(t *testing.T) {
+	db := newTestDB(t)
+	store := NewUserStore(db, auth.NewCryptManager())
+
+	_, err := store.Create(context.Background(), inputs.UserInput{
+		Username: "admin",
+		Email:    "admin@example.com",
+		Password: "REDACTED_TEST_PASSWORD",
+		Activo:   true,
+		Permisos: []string{"permiso_que_no_existe"},
+	})
+	if err == nil {
+		t.Fatal("se esperaba error por permiso inexistente")
+	}
+	if got := countRows(t, db, "users"); got != 0 {
+		t.Fatalf("usuarios = %d, quiero 0 después del rollback", got)
+	}
+}
+
+func TestUserUpdateKeepsPermissionsOnFailure(t *testing.T) {
+	db := newTestDB(t)
+	store := NewUserStore(db, auth.NewCryptManager())
+
+	created, err := store.Create(context.Background(), inputs.UserInput{
+		Username: "admin",
+		Email:    "admin@example.com",
+		Password: "REDACTED_TEST_PASSWORD",
+		Activo:   true,
+		Permisos: []string{"usuarios"},
+	})
+	if err != nil {
+		t.Fatalf("crear usuario: %v", err)
+	}
+
+	invalid := []string{"usuarios", "permiso_que_no_existe"}
+	err = store.Update(context.Background(), created.ID, inputs.UserUpdateInput{
+		Email:    ptrString("otro@example.com"),
+		Permisos: &invalid,
+	})
+	if err == nil {
+		t.Fatal("se esperaba error por permiso inexistente")
+	}
+
+	user, err := store.FindByID(context.Background(), created.ID)
+	if err != nil {
+		t.Fatalf("buscar usuario: %v", err)
+	}
+	if user.Email != "admin@example.com" {
+		t.Fatalf("email = %q, el update debió revertirse", user.Email)
+	}
+	if len(user.Permisos) != 1 || user.Permisos[0] != "usuarios" {
+		t.Fatalf("permisos = %v, quiero [usuarios]", user.Permisos)
+	}
+}
+
+func TestCategoriaDeleteCascadeIsTransactional(t *testing.T) {
+	db := newTestDB(t)
+	ctx := context.Background()
+	categorias := NewCategoriaStore(db)
+	productos := NewProductoStore(db)
+	imagenes := NewImagenStore(db)
+
+	categoria, err := categorias.Create(ctx, domain.Categoria{Nombre: "Bebidas", Activo: true})
+	if err != nil {
+		t.Fatalf("crear categoría: %v", err)
+	}
+	producto, err := productos.Create(ctx, domain.Producto{
+		Nombre: "Agua", Precio: 2.5, Stock: 10, CategoriaID: categoria.ID, Activo: true,
+	})
+	if err != nil {
+		t.Fatalf("crear producto: %v", err)
+	}
+	if _, err := imagenes.Add(ctx, "categoria", categoria.ID, "categoria.png"); err != nil {
+		t.Fatalf("agregar imagen categoría: %v", err)
+	}
+	if _, err := imagenes.Add(ctx, "producto", producto.ID, "producto.png"); err != nil {
+		t.Fatalf("agregar imagen producto: %v", err)
+	}
+
+	if _, err := categorias.DeleteCascade(ctx, categoria.ID, false); err == nil {
+		t.Fatal("se esperaba conflicto sin cascade")
+	}
+	if got := countRows(t, db, "productos"); got != 1 {
+		t.Fatalf("productos = %d, quiero 1 tras el conflicto", got)
+	}
+
+	files, err := categorias.DeleteCascade(ctx, categoria.ID, true)
+	if err != nil {
+		t.Fatalf("borrar categoría con cascade: %v", err)
+	}
+	if len(files) != 2 {
+		t.Fatalf("archivos devueltos = %v, quiero 2", files)
+	}
+	if got := countRows(t, db, "categorias"); got != 0 {
+		t.Fatalf("categorías = %d, quiero 0", got)
+	}
+	if got := countRows(t, db, "productos"); got != 0 {
+		t.Fatalf("productos = %d, quiero 0", got)
+	}
+	if got := countRows(t, db, "imagenes"); got != 0 {
+		t.Fatalf("imágenes = %d, quiero 0", got)
+	}
+}
+
+func TestUserFindAllLoadsPermissions(t *testing.T) {
+	db := newTestDB(t)
+	store := NewUserStore(db, auth.NewCryptManager())
+
+	if _, err := store.Create(context.Background(), inputs.UserInput{
+		Username: "admin",
+		Email:    "admin@example.com",
+		Password: "REDACTED_TEST_PASSWORD",
+		Activo:   true,
+		Permisos: []string{"buses", "usuarios"},
+	}); err != nil {
+		t.Fatalf("crear usuario: %v", err)
+	}
+
+	users, err := store.FindAll(context.Background())
+	if err != nil {
+		t.Fatalf("listar usuarios: %v", err)
+	}
+	if len(users) != 1 {
+		t.Fatalf("usuarios = %d, quiero 1", len(users))
+	}
+	if len(users[0].Permisos) != 2 || users[0].Permisos[0] != "buses" || users[0].Permisos[1] != "usuarios" {
+		t.Fatalf("permisos = %v, quiero [buses usuarios]", users[0].Permisos)
+	}
+}
+
+func TestVentaListLoadsItems(t *testing.T) {
+	db := newTestDB(t)
+	store := NewVentaStore(db)
+	ctx := context.Background()
+
+	if _, err := store.Create(ctx, inputs.VentaInput{
+		Serie:         "FAC",
+		ClienteNombre: "Cliente",
+		Moneda:        "PEN",
+		Items: []inputs.VentaItemInput{{
+			Descripcion:        "Producto",
+			Cantidad:           2,
+			PrecioUnitario:     10,
+			ImpuestoPorcentaje: 18,
+		}},
+	}, 1); err != nil {
+		t.Fatalf("crear venta: %v", err)
+	}
+
+	ventas, _, err := store.List(ctx, 0, 10, domain.VentaFilters{})
+	if err != nil {
+		t.Fatalf("listar ventas: %v", err)
+	}
+	if len(ventas) != 1 {
+		t.Fatalf("ventas = %d, quiero 1", len(ventas))
+	}
+	if len(ventas[0].Items) != 1 || ventas[0].Items[0].Descripcion != "Producto" {
+		t.Fatalf("items = %+v, quiero el ítem de la venta", ventas[0].Items)
+	}
+}
+
+func ptrString(value string) *string { return &value }

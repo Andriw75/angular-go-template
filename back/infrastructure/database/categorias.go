@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 	"time"
 
@@ -36,16 +37,16 @@ func categoriaWhere(f domain.CategoriaFilters) (string, []any) {
 	return " WHERE " + strings.Join(conds, " AND "), args
 }
 
-func (s *CategoriaStore) Count(ctx context.Context, filters domain.CategoriaFilters) int64 {
+func (s *CategoriaStore) Count(ctx context.Context, filters domain.CategoriaFilters) (int64, error) {
 	where, args := categoriaWhere(filters)
 	var count int64
 	if err := s.db.QueryRowContext(ctx, s.db.rebind(`SELECT COUNT(*) FROM categorias`+where), args...).Scan(&count); err != nil {
-		return 0
+		return 0, err
 	}
-	return count
+	return count, nil
 }
 
-func (s *CategoriaStore) List(ctx context.Context, offset, limit int, filters domain.CategoriaFilters) ([]domain.Categoria, bool) {
+func (s *CategoriaStore) List(ctx context.Context, offset, limit int, filters domain.CategoriaFilters) ([]domain.Categoria, bool, error) {
 	if offset < 0 {
 		offset = 0
 	}
@@ -59,7 +60,7 @@ func (s *CategoriaStore) List(ctx context.Context, offset, limit int, filters do
 
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		return nil, false
+		return nil, false, err
 	}
 	defer rows.Close()
 
@@ -72,12 +73,15 @@ func (s *CategoriaStore) List(ctx context.Context, offset, limit int, filters do
 		}
 		c, err := scanCategoria(rows)
 		if err != nil {
-			break
+			return nil, false, err
 		}
 		data = append(data, *c)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
 
-	return data, hasMore
+	return data, hasMore, nil
 }
 
 func (s *CategoriaStore) FindByID(ctx context.Context, id int64) (*domain.Categoria, error) {
@@ -120,15 +124,104 @@ func (s *CategoriaStore) Update(ctx context.Context, id int64, c domain.Categori
 	return nil
 }
 
-func (s *CategoriaStore) Delete(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, s.db.rebind(`DELETE FROM categorias WHERE id = ?`), id)
+// DeleteCascade borra en una sola transacción la categoría, sus imágenes y,
+// si cascade es true, sus productos e imágenes. Devuelve los archivos a borrar
+// del disco después del commit.
+func (s *CategoriaStore) DeleteCascade(ctx context.Context, id int64, cascade bool) ([]string, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	productoIDs, err := queryIDs(ctx, tx, s.db, `SELECT id FROM productos WHERE categoria_id = ?`, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(productoIDs) > 0 && !cascade {
+		return nil, domain.Conflict("conflict", "la categoría tiene productos; usa cascade=true para eliminarlos")
+	}
+
+	files := make([]string, 0)
+	catFiles, err := queryStrings(ctx, tx, s.db, `SELECT file_name FROM imagenes WHERE tipo = 'categoria' AND entidad_id = ?`, id)
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, catFiles...)
+
+	if len(productoIDs) > 0 {
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(productoIDs)), ",")
+		args := make([]any, 0, len(productoIDs))
+		for _, productID := range productoIDs {
+			args = append(args, productID)
+		}
+		productFiles, err := queryStrings(ctx, tx, s.db,
+			`SELECT file_name FROM imagenes WHERE tipo = 'producto' AND entidad_id IN (`+placeholders+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, productFiles...)
+
+		if _, err := tx.ExecContext(ctx, s.db.rebind(
+			`DELETE FROM imagenes WHERE tipo = 'producto' AND entidad_id IN (`+placeholders+`)`), args...); err != nil {
+			return nil, err
+		}
+		if _, err := tx.ExecContext(ctx, s.db.rebind(`DELETE FROM productos WHERE categoria_id = ?`), id); err != nil {
+			return nil, err
+		}
+	}
+
+	if _, err := tx.ExecContext(ctx, s.db.rebind(
+		`DELETE FROM imagenes WHERE tipo = 'categoria' AND entidad_id = ?`), id); err != nil {
+		return nil, err
+	}
+	res, err := tx.ExecContext(ctx, s.db.rebind(`DELETE FROM categorias WHERE id = ?`), id)
+	if err != nil {
+		return nil, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return domain.NotFound("categoria no encontrada")
+		return nil, domain.NotFound("categoria no encontrada")
 	}
-	return nil
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return files, nil
+}
+
+func queryIDs(ctx context.Context, tx *sql.Tx, db *DB, query string, args ...any) ([]int64, error) {
+	rows, err := tx.QueryContext(ctx, db.rebind(query), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func queryStrings(ctx context.Context, tx *sql.Tx, db *DB, query string, args ...any) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, db.rebind(query), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var values []string
+	for rows.Next() {
+		var value string
+		if err := rows.Scan(&value); err != nil {
+			return nil, err
+		}
+		values = append(values, value)
+	}
+	return values, rows.Err()
 }
 
 func scanCategoria(sc rowScanner) (*domain.Categoria, error) {

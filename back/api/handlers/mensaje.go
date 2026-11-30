@@ -1,15 +1,16 @@
 package handlers
 
 import (
-	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
+	"back/domain"
 	"back/domain/inputs"
 	"back/domain/outputs"
+	"back/services"
 )
 
 type MensajeHandler struct {
@@ -71,10 +72,14 @@ func (h *MensajeHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	now := time.Now()
+	if _, err := validateMensaje(input, now); err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
+	}
+
 	created, err := h.deps.MensajeStore.Create(r.Context(), input, now)
 	if err != nil {
-		slog.Error("failed to create mensaje", "error", err)
-		writeJSONError(w, http.StatusInternalServerError, "failed to create mensaje")
+		writeError(w, r, err)
 		return
 	}
 
@@ -104,11 +109,17 @@ func (h *MensajeHandler) Update(w http.ResponseWriter, r *http.Request) {
 		username = claims.Username
 	}
 
+	if input.UsuarioAcargo != nil && *input.UsuarioAcargo != "" {
+		if err := services.OptionalText("usuario_acargo", *input.UsuarioAcargo, services.MaxShortText); err != nil {
+			writeError(w, r, domain.Validation(err.Error()))
+			return
+		}
+	}
+
 	now := time.Now()
 	updated, err := h.deps.MensajeStore.Update(r.Context(), id, input, now, username)
 	if err != nil {
-		slog.Error("failed to update mensaje", "error", err)
-		writeJSONError(w, http.StatusInternalServerError, "failed to update mensaje")
+		writeError(w, r, err)
 		return
 	}
 
@@ -133,7 +144,7 @@ func (h *MensajeHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.deps.MensajeStore.Delete(r.Context(), id); err != nil {
-		writeJSONError(w, http.StatusNotFound, "not found")
+		writeError(w, r, err)
 		return
 	}
 
@@ -150,7 +161,11 @@ func (h *MensajeHandler) ListPasadas(w http.ResponseWriter, r *http.Request) {
 		limit = 10
 	}
 
-	pasadas, hasMore := h.deps.MensajeStore.ListPasadas(r.Context(), offset, limit)
+	pasadas, hasMore, err := h.deps.MensajeStore.ListPasadas(r.Context(), offset, limit)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
 	result := make([]outputs.MensajeResponse, 0, len(pasadas))
 	for i := range pasadas {
 		result = append(result, outputs.ToMensajeResponse(&pasadas[i]))
@@ -165,6 +180,10 @@ func (h *MensajeHandler) ListPasadas(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *MensajeHandler) CountPasadas(w http.ResponseWriter, r *http.Request) {
-	count := h.deps.MensajeStore.CountPasadas(r.Context())
+	count, err := h.deps.MensajeStore.CountPasadas(r.Context())
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, count)
 }

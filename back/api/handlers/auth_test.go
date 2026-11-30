@@ -136,11 +136,11 @@ func (f *fakeUserStore) FindByID(context.Context, int64) (*domain.User, error) {
 	return f.user, nil
 }
 
-func (f *fakeUserStore) FindAll(context.Context) []domain.User {
+func (f *fakeUserStore) FindAll(context.Context) ([]domain.User, error) {
 	if f.user == nil {
-		return nil
+		return nil, nil
 	}
-	return []domain.User{*f.user}
+	return []domain.User{*f.user}, nil
 }
 
 func TestTokenRejectsInactiveUser(t *testing.T) {

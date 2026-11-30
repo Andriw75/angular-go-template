@@ -35,7 +35,11 @@ func parseCategoriaFilters(r *http.Request) domain.CategoriaFilters {
 }
 
 func (h *CategoriaHandler) Count(w http.ResponseWriter, r *http.Request) {
-	count := h.deps.CategoriaStore.Count(r.Context(), parseCategoriaFilters(r))
+	count, err := h.deps.CategoriaStore.Count(r.Context(), parseCategoriaFilters(r))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, count)
 }
 
@@ -47,7 +51,11 @@ func (h *CategoriaHandler) List(w http.ResponseWriter, r *http.Request) {
 		limit = 10
 	}
 
-	categorias, hasMore := h.deps.CategoriaStore.List(r.Context(), offset, limit, parseCategoriaFilters(r))
+	categorias, hasMore, err := h.deps.CategoriaStore.List(r.Context(), offset, limit, parseCategoriaFilters(r))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
 	data := make([]outputs.CategoriaResponse, 0, len(categorias))
 	for i := range categorias {
 		resp := outputs.ToCategoriaResponse(&categorias[i])
@@ -142,6 +150,10 @@ func (h *CategoriaHandler) Create(w http.ResponseWriter, r *http.Request) {
 		Descripcion: input.Descripcion,
 		Activo:      input.Activo,
 	}
+	if err := validateCategoria(categoria); err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
+	}
 
 	created, err := h.deps.CategoriaStore.Create(r.Context(), categoria)
 	if err != nil {
@@ -185,6 +197,10 @@ func (h *CategoriaHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if input.Activo != nil {
 		existing.Activo = *input.Activo
 	}
+	if err := validateCategoria(*existing); err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
+	}
 
 	if err := h.deps.CategoriaStore.Update(r.Context(), id, *existing); err != nil {
 		writeError(w, r, err)
@@ -208,46 +224,15 @@ func (h *CategoriaHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := h.deps.CategoriaStore.FindByID(r.Context(), id); err != nil {
-		writeError(w, r, err)
-		return
-	}
-
 	cascade, _ := strconv.ParseBool(r.URL.Query().Get("cascade"))
 
-	products := h.deps.ProductoStore.ListByCategoria(r.Context(), id)
-	if len(products) > 0 && !cascade {
-		writeError(w, r, domain.Conflict("conflict", "categoria has products, use cascade=true to delete them too"))
-		return
-	}
-
-	// Recolectar archivos a eliminar (se borran solo tras el éxito en el store).
-	var filesToRemove []string
-	if cascade {
-		for _, p := range products {
-			for _, img := range h.deps.ImagenStore.ListByEntidad(r.Context(), "producto", p.ID) {
-				filesToRemove = append(filesToRemove, img.FileName)
-			}
-		}
-	}
-	for _, img := range h.deps.ImagenStore.ListByEntidad(r.Context(), "categoria", id) {
-		filesToRemove = append(filesToRemove, img.FileName)
-	}
-
-	// Bajas en el store (negocio) primero.
-	if cascade {
-		for _, p := range products {
-			h.deps.ImagenStore.DeleteByEntidad(r.Context(), "producto", p.ID)
-			_ = h.deps.ProductoStore.Delete(r.Context(), p.ID)
-		}
-	}
-	h.deps.ImagenStore.DeleteByEntidad(r.Context(), "categoria", id)
-	if err := h.deps.CategoriaStore.Delete(r.Context(), id); err != nil {
+	filesToRemove, err := h.deps.CategoriaStore.DeleteCascade(r.Context(), id, cascade)
+	if err != nil {
 		writeError(w, r, err)
 		return
 	}
 
-	// Solo tras el éxito: limpiar archivos en disco.
+	// Solo tras el commit: limpiar archivos en disco.
 	RemoveImageFileNames(h.deps, filesToRemove)
 
 	writeJSON(w, http.StatusOK, map[string]string{"message": "categoria deleted"})

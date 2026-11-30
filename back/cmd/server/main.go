@@ -115,7 +115,14 @@ func main() {
 		slog.Error("failed to create storage dirs", "error", err)
 		os.Exit(1)
 	}
-	syncPlacement(deps)
+	// La reparación de ubicación recorre todos los archivos registrados. Se
+	// ejecuta en segundo plano para no retrasar el arranque; los handlers ya
+	// tienen defensas para mover un archivo cuando se solicita.
+	go func() {
+		start := time.Now()
+		syncPlacement(deps)
+		slog.Info("storage placement sync finished", "duration_ms", time.Since(start).Milliseconds())
+	}()
 	slog.Info("storage dirs ready", "public_images", cfg.PublicImagesDir(), "private_images", cfg.PrivateImagesDir(), "public_files", cfg.PublicFilesDir(), "private_files", cfg.PrivateFilesDir(), "x_accel_redirect", cfg.XAccelRedirectPrefix != "")
 
 	router := api.NewRouter(deps)
@@ -158,7 +165,12 @@ func main() {
 }
 
 func seedActivos(ms store.MensajeStore, activos *cache.ActivosStore) {
-	for _, m := range ms.FindAll(context.Background()) {
+	mensajes, err := ms.FindAll(context.Background())
+	if err != nil {
+		slog.Warn("no se pudieron cargar mensajes activos", "error", err)
+		return
+	}
+	for _, m := range mensajes {
 		if m.Estado != "finalizado" {
 			activos.Set(m)
 		}
@@ -169,7 +181,12 @@ func seedActivos(ms store.MensajeStore, activos *cache.ActivosStore) {
 // (pública para nginx, privada para la API) al arrancar.
 func syncPlacement(deps *handlers.Dependencies) {
 	ctx := context.Background()
-	for _, img := range deps.ImagenStore.ListAll(ctx) {
+	imagenes, err := deps.ImagenStore.ListAll(ctx)
+	if err != nil {
+		slog.Warn("no se pudieron listar imágenes para sincronizar", "error", err)
+		return
+	}
+	for _, img := range imagenes {
 		public, err := handlers.ImageIsPublic(ctx, deps, img.Tipo, img.EntidadID)
 		if err != nil {
 			continue
