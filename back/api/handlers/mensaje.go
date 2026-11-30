@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -61,7 +60,7 @@ func (h *MensajeHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 
 func (h *MensajeHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var input inputs.MensajeInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+	if err := decodeJSON(r, &input); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
@@ -94,7 +93,7 @@ func (h *MensajeHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var input inputs.MensajeUpdateInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+	if err := decodeJSON(r, &input); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}

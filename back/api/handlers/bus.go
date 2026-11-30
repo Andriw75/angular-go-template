@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -82,7 +81,7 @@ func (h *BusHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 
 func (h *BusHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var input inputs.BusInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+	if err := decodeJSON(r, &input); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
@@ -142,7 +141,7 @@ func (h *BusHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var input inputs.BusUpdateInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+	if err := decodeJSON(r, &input); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}

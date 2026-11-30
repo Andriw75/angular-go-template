@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -101,7 +100,7 @@ func (h *LabHandler) Cancel(w http.ResponseWriter, r *http.Request) {
 func decodeSlowQuery(w http.ResponseWriter, r *http.Request) (domain.SlowQueryInput, bool) {
 	var req slowQueryRequest
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return domain.SlowQueryInput{}, false
 	}
