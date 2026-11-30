@@ -112,7 +112,12 @@ func EnsureImagePlacement(ctx context.Context, deps *Dependencies, tipo string, 
 // sus productos, porque el estado de la categoría afecta a ambos.
 func EnsureCategoryImagesPlacement(ctx context.Context, deps *Dependencies, categoriaID int64) {
 	EnsureImagePlacement(ctx, deps, "categoria", categoriaID)
-	for _, producto := range deps.ProductoStore.ListByCategoria(ctx, categoriaID) {
+	productos, err := deps.ProductoStore.ListByCategoria(ctx, categoriaID)
+	if err != nil {
+		slog.Warn("no se pudieron listar productos para ubicar imágenes", "categoria", categoriaID, "error", err)
+		return
+	}
+	for _, producto := range productos {
 		EnsureImagePlacement(ctx, deps, "producto", producto.ID)
 	}
 }

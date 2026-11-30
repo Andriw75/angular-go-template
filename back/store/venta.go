@@ -9,7 +9,7 @@ import (
 
 type VentaStore interface {
 	List(ctx context.Context, offset, limit int, filters domain.VentaFilters) ([]domain.Venta, bool, error)
-	Count(ctx context.Context, filters domain.VentaFilters) int
+	Count(ctx context.Context, filters domain.VentaFilters) (int, error)
 	FindByID(ctx context.Context, id int64) (*domain.Venta, error)
 	Create(ctx context.Context, input inputs.VentaInput, userID int64) (domain.Venta, error)
 	Update(ctx context.Context, id int64, input inputs.VentaInput) (domain.Venta, error)

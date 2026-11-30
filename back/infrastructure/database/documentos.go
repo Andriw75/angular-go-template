@@ -114,6 +114,89 @@ func (s *DocumentoStore) loadEventos(ctx context.Context, docID int64) ([]domain
 	return out, nil
 }
 
+// loadDetailsForDocs carga archivos y eventos de varios documentos en dos
+// consultas, evitando 2*N consultas en los listados.
+func (s *DocumentoStore) loadDetailsForDocs(ctx context.Context, docs []domain.Documento) error {
+	ids := make([]int64, 0, len(docs))
+	for i := range docs {
+		ids = append(ids, docs[i].ID)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+	args := make([]any, 0, len(ids))
+	for _, id := range ids {
+		args = append(args, id)
+	}
+
+	archivos, err := s.loadArchivosForDocs(ctx, placeholders, args)
+	if err != nil {
+		return err
+	}
+	eventos, err := s.loadEventosForDocs(ctx, placeholders, args)
+	if err != nil {
+		return err
+	}
+	for i := range docs {
+		docs[i].Archivos = archivos[docs[i].ID]
+		docs[i].Eventos = eventos[docs[i].ID]
+		if docs[i].Archivos == nil {
+			docs[i].Archivos = []domain.DocumentoArchivo{}
+		}
+		if docs[i].Eventos == nil {
+			docs[i].Eventos = []domain.DocumentoEvento{}
+		}
+	}
+	return nil
+}
+
+func (s *DocumentoStore) loadArchivosForDocs(ctx context.Context, placeholders string, args []any) (map[int64][]domain.DocumentoArchivo, error) {
+	q := s.db.rebind(`SELECT ` + documentoArchivoColumns + ` FROM documento_archivos
+		WHERE documento_id IN (` + placeholders + `) ORDER BY id`)
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make(map[int64][]domain.DocumentoArchivo)
+	for rows.Next() {
+		var a domain.DocumentoArchivo
+		var creado string
+		if err := rows.Scan(&a.ID, &a.DocumentoID, &a.Formato, &a.FileName, &a.Mime,
+			&a.Tamano, &a.Version, &creado); err != nil {
+			return nil, err
+		}
+		a.CreadoEn = parseTime(creado)
+		out[a.DocumentoID] = append(out[a.DocumentoID], a)
+	}
+	return out, rows.Err()
+}
+
+func (s *DocumentoStore) loadEventosForDocs(ctx context.Context, placeholders string, args []any) (map[int64][]domain.DocumentoEvento, error) {
+	q := s.db.rebind(`SELECT ` + documentoEventoColumns + ` FROM documento_eventos
+		WHERE documento_id IN (` + placeholders + `) ORDER BY id`)
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make(map[int64][]domain.DocumentoEvento)
+	for rows.Next() {
+		var e domain.DocumentoEvento
+		var creado string
+		if err := rows.Scan(&e.ID, &e.DocumentoID, &e.Accion, &e.Detalle, &e.UserID, &creado); err != nil {
+			return nil, err
+		}
+		e.CreadoEn = parseTime(creado)
+		out[e.DocumentoID] = append(out[e.DocumentoID], e)
+	}
+	return out, rows.Err()
+}
+
 func (s *DocumentoStore) CreateWithCorrelativo(ctx context.Context, input inputs.DocumentoCreateInput, build func(codigo string) ([]domain.DocumentoArchivo, error)) (domain.Documento, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -305,10 +388,8 @@ func (s *DocumentoStore) List(ctx context.Context, offset, limit int, filters do
 	// Cerrar rows antes de consultar detalles: SQLite usa una sola conexión.
 	rows.Close()
 
-	for i := range out {
-		if err := s.loadDetails(ctx, &out[i]); err != nil {
-			return nil, false, err
-		}
+	if err := s.loadDetailsForDocs(ctx, out); err != nil {
+		return nil, false, err
 	}
 	return out, hasMore, nil
 }

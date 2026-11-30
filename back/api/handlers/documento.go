@@ -193,6 +193,16 @@ func (h *DocumentoHandler) GenerateBuses(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	p.Serie = serie
+	if p.Plantilla == "" {
+		p.Plantilla = "buses-a4-p"
+	}
+	if p.Politica == "" {
+		p.Politica = "inmutable"
+	}
+	if err := validateBusesDocumentParams(p); err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
+	}
 	claims := GetClaims(r.Context())
 	var userID int64
 	if claims != nil {
@@ -230,6 +240,16 @@ func (h *DocumentoHandler) GenerateVenta(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		p.Serie = serie
+	}
+	if p.Plantilla == "" {
+		p.Plantilla = "venta-factura"
+	}
+	if p.Politica == "" {
+		p.Politica = "inmutable"
+	}
+	if err := validateVentaDocumentParams(p); err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
 	}
 	p.VentaID = id
 	claims := GetClaims(r.Context())

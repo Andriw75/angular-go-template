@@ -15,10 +15,10 @@ func NewPermisoStore(db *DB) *PermisoStore {
 	return &PermisoStore{db: db}
 }
 
-func (s *PermisoStore) FindAll(ctx context.Context) []domain.Permission {
+func (s *PermisoStore) FindAll(ctx context.Context) ([]domain.Permission, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, nombre, descripcion FROM permissions ORDER BY id`)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer rows.Close()
 
@@ -26,14 +26,14 @@ func (s *PermisoStore) FindAll(ctx context.Context) []domain.Permission {
 	for rows.Next() {
 		var p domain.Permission
 		if err := rows.Scan(&p.ID, &p.Nombre, &p.Descripcion); err != nil {
-			return out
+			return nil, err
 		}
 		out = append(out, p)
 	}
 	if err := rows.Err(); err != nil {
-		return nil
+		return nil, err
 	}
-	return out
+	return out, nil
 }
 
 func (s *PermisoStore) FindByID(ctx context.Context, id int64) (*domain.Permission, error) {

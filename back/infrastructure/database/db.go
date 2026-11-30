@@ -86,9 +86,15 @@ func (d *DB) Seed(ctx context.Context, crypt interface {
 		{"documentos", "Gestion de documentos generados"},
 	}
 
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("seed transaction: %w", err)
+	}
+	defer tx.Rollback()
+
 	for _, p := range perms {
 		q := d.rebind(`INSERT INTO permissions (nombre, descripcion) VALUES (?, ?) ON CONFLICT (nombre) DO NOTHING`)
-		if _, err := d.ExecContext(ctx, q, p.nombre, p.descripcion); err != nil {
+		if _, err := tx.ExecContext(ctx, q, p.nombre, p.descripcion); err != nil {
 			return fmt.Errorf("seed permission %s: %w", p.nombre, err)
 		}
 	}
@@ -98,7 +104,7 @@ func (d *DB) Seed(ctx context.Context, crypt interface {
 			SELECT ?, id FROM permissions WHERE nombre = ?
 			ON CONFLICT (user_id, permission_id) DO NOTHING`)
 		for _, p := range perms {
-			if _, err := d.ExecContext(ctx, assign, userID, p.nombre); err != nil {
+			if _, err := tx.ExecContext(ctx, assign, userID, p.nombre); err != nil {
 				return fmt.Errorf("assign permission %s: %w", p.nombre, err)
 			}
 		}
@@ -106,24 +112,26 @@ func (d *DB) Seed(ctx context.Context, crypt interface {
 	}
 
 	var count int
-	if err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&count); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&count); err != nil {
 		return fmt.Errorf("count users: %w", err)
 	}
 	if count > 0 {
 		// Reconciliar permisos nuevos para el admin bootstrap, sin tocar otros usuarios.
 		var adminID int64
-		err := d.QueryRowContext(ctx, d.rebind(`SELECT id FROM users WHERE username = ?`), cfg.BootstrapAdminUsername).Scan(&adminID)
+		err := tx.QueryRowContext(ctx, d.rebind(`SELECT id FROM users WHERE username = ?`), cfg.BootstrapAdminUsername).Scan(&adminID)
 		if err == nil {
-			return assignAll(adminID)
+			if err := assignAll(adminID); err != nil {
+				return err
+			}
 		}
-		return nil
+		return tx.Commit()
 	}
 
 	// No se crea ningún usuario por defecto. El primer administrador se define
 	// explícitamente con BOOTSTRAP_ADMIN_PASSWORD y debe cambiar la contraseña.
 	if cfg.BootstrapAdminPassword == "" {
 		slog.Warn("base de datos sin usuarios y BOOTSTRAP_ADMIN_PASSWORD vacío: no se creó ningún administrador")
-		return nil
+		return tx.Commit()
 	}
 	if err := services.ValidatePasswordForUser(cfg.BootstrapAdminUsername, cfg.BootstrapAdminPassword); err != nil {
 		return fmt.Errorf("bootstrap admin password: %w", err)
@@ -137,12 +145,15 @@ func (d *DB) Seed(ctx context.Context, crypt interface {
 
 	q := d.rebind(`INSERT INTO users (username, email, password, activo, must_change_password, creado_en, actualizado_en) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`)
 	var userID int64
-	if err := d.QueryRowContext(ctx, q,
+	if err := tx.QueryRowContext(ctx, q,
 		cfg.BootstrapAdminUsername, cfg.BootstrapAdminEmail, hash, 1, 1, now, now,
 	).Scan(&userID); err != nil {
 		return fmt.Errorf("seed admin: %w", err)
 	}
-	return assignAll(userID)
+	if err := assignAll(userID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (d *DB) Close() error { return d.DB.Close() }

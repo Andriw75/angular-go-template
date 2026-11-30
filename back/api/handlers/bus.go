@@ -38,7 +38,11 @@ func parseBusFilters(r *http.Request) domain.BusFilters {
 
 func (h *BusHandler) Count(w http.ResponseWriter, r *http.Request) {
 	filters := parseBusFilters(r)
-	count := h.deps.BusStore.Count(r.Context(), filters)
+	count, err := h.deps.BusStore.Count(r.Context(), filters)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, count)
 }
 
@@ -50,7 +54,11 @@ func (h *BusHandler) List(w http.ResponseWriter, r *http.Request) {
 		limit = 10
 	}
 
-	buses, hasMore := h.deps.BusStore.List(r.Context(), offset, limit, parseBusFilters(r))
+	buses, hasMore, err := h.deps.BusStore.List(r.Context(), offset, limit, parseBusFilters(r))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
 	data := make([]outputs.BusResponse, 0, len(buses))
 	for i := range buses {
 		data = append(data, outputs.ToBusResponse(&buses[i]))
@@ -85,6 +93,9 @@ func (h *BusHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+
+	input.Placa = strings.ToUpper(strings.TrimSpace(input.Placa))
+	input.Tipo = strings.ToUpper(strings.TrimSpace(input.Tipo))
 
 	if strings.TrimSpace(input.Placa) == "" || strings.TrimSpace(input.Nombre) == "" {
 		writeError(w, r, domain.Validation("placa y nombre son obligatorios"))
@@ -122,6 +133,10 @@ func (h *BusHandler) Create(w http.ResponseWriter, r *http.Request) {
 		Peso:                input.Peso,
 		Color:               input.Color,
 		Descripcion:         input.Descripcion,
+	}
+	if err := validateBus(bus); err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
 	}
 
 	created, err := h.deps.BusStore.Create(r.Context(), bus)
@@ -208,6 +223,13 @@ func (h *BusHandler) Update(w http.ResponseWriter, r *http.Request) {
 			}
 			existing.UltimoMantenimiento = &t
 		}
+	}
+
+	existing.Placa = strings.ToUpper(strings.TrimSpace(existing.Placa))
+	existing.Tipo = strings.ToUpper(strings.TrimSpace(existing.Tipo))
+	if err := validateBus(*existing); err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
 	}
 
 	if err := h.deps.BusStore.Update(r.Context(), id, *existing); err != nil {

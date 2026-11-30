@@ -102,10 +102,10 @@ func normalizeBusesParams(p BusesDocumentParams) (BusesDocumentParams, error) {
 	return p, nil
 }
 
-func (s *DocumentoService) busesReport(ctx context.Context, p BusesDocumentParams) outputs.ReporteBuses {
+func (s *DocumentoService) busesReport(ctx context.Context, p BusesDocumentParams) (outputs.ReporteBuses, error) {
 	filters := domain.BusFilters{Q: p.Q, Tipo: p.Tipo, Activo: p.Activo, Desde: p.Desde, Hasta: p.Hasta}
 	if p.Modo == "generado" {
-		return s.reports.GeneratedBuses(p.Cantidad, filters)
+		return s.reports.GeneratedBuses(p.Cantidad, filters), nil
 	}
 	return s.reports.Buses(ctx, filters)
 }
@@ -140,7 +140,10 @@ func (s *DocumentoService) GenerateBuses(ctx context.Context, p BusesDocumentPar
 		if p.Politica == "inmutable" || existing.Politica == "inmutable" {
 			return *existing, true, nil
 		}
-		rep := s.busesReport(ctx, p)
+		rep, err := s.busesReport(ctx, p)
+		if err != nil {
+			return domain.Documento{}, true, err
+		}
 		snapshot, _ := json.Marshal(rep)
 		var written []string
 		doc, gerr := s.store.AddVersion(ctx, existing.ID, string(snapshot), func(codigo string, version int) ([]domain.DocumentoArchivo, error) {
@@ -163,7 +166,10 @@ func (s *DocumentoService) GenerateBuses(ctx context.Context, p BusesDocumentPar
 	if progress != nil {
 		progress(30)
 	}
-	rep := s.busesReport(ctx, p)
+	rep, err := s.busesReport(ctx, p)
+	if err != nil {
+		return domain.Documento{}, false, err
+	}
 	snapshot, _ := json.Marshal(rep)
 	if progress != nil {
 		progress(60)

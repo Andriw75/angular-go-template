@@ -14,5 +14,5 @@ type UserStore interface {
 	Delete(ctx context.Context, id int64) error
 	FindByUsername(ctx context.Context, username string) (*domain.User, error)
 	FindByID(ctx context.Context, id int64) (*domain.User, error)
-	FindAll(ctx context.Context) []domain.User
+	FindAll(ctx context.Context) ([]domain.User, error)
 }

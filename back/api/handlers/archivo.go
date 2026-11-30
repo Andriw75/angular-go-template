@@ -423,7 +423,11 @@ func (h *ArchivoHandler) UpdateVisibilidad(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	updated, _ := h.deps.ArchivoStore.FindByID(r.Context(), id)
+	updated, err := h.deps.ArchivoStore.FindByID(r.Context(), id)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, outputs.ToArchivoResponse(updated))
 }
 

@@ -42,7 +42,11 @@ func parseProductoFilters(r *http.Request) domain.ProductoFilters {
 }
 
 func (h *ProductoHandler) Count(w http.ResponseWriter, r *http.Request) {
-	count := h.deps.ProductoStore.Count(r.Context(), parseProductoFilters(r))
+	count, err := h.deps.ProductoStore.Count(r.Context(), parseProductoFilters(r))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, count)
 }
 
@@ -54,7 +58,11 @@ func (h *ProductoHandler) List(w http.ResponseWriter, r *http.Request) {
 		limit = 10
 	}
 
-	productos, hasMore := h.deps.ProductoStore.List(r.Context(), offset, limit, parseProductoFilters(r))
+	productos, hasMore, err := h.deps.ProductoStore.List(r.Context(), offset, limit, parseProductoFilters(r))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
 	data := make([]outputs.ProductoResponse, 0, len(productos))
 	for i := range productos {
 		publico, _ := ImageIsPublic(r.Context(), h.deps, "producto", productos[i].ID)
@@ -163,6 +171,10 @@ func (h *ProductoHandler) Create(w http.ResponseWriter, r *http.Request) {
 		CategoriaID: input.CategoriaID,
 		Activo:      input.Activo,
 	}
+	if err := validateProducto(producto); err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
+	}
 
 	created, err := h.deps.ProductoStore.Create(r.Context(), producto)
 	if err != nil {
@@ -221,6 +233,10 @@ func (h *ProductoHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if input.Activo != nil {
 		existing.Activo = *input.Activo
 	}
+	if err := validateProducto(*existing); err != nil {
+		writeError(w, r, domain.Validation(err.Error()))
+		return
+	}
 
 	if err := h.deps.ProductoStore.Update(r.Context(), id, *existing); err != nil {
 		writeError(w, r, err)
@@ -245,19 +261,13 @@ func (h *ProductoHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var filesToRemove []string
-	for _, img := range h.deps.ImagenStore.ListByEntidad(r.Context(), "producto", id) {
-		filesToRemove = append(filesToRemove, img.FileName)
-	}
-
-	// Baja en el store primero; si falla, no se toca nada.
-	if err := h.deps.ProductoStore.Delete(r.Context(), id); err != nil {
+	filesToRemove, err := h.deps.ProductoStore.DeleteCascade(r.Context(), id)
+	if err != nil {
 		writeError(w, r, err)
 		return
 	}
-	h.deps.ImagenStore.DeleteByEntidad(r.Context(), "producto", id)
 
-	// Solo tras el éxito: limpiar archivos en disco (públicos y privados).
+	// Solo tras el commit: limpiar archivos en disco (públicos y privados).
 	RemoveImageFileNames(h.deps, filesToRemove)
 
 	writeJSON(w, http.StatusOK, map[string]string{"message": "producto deleted"})

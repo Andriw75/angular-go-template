@@ -27,13 +27,16 @@ func NewReporteService(buses store.BusStore, ventas store.VentaStore) *ReporteSe
 	return &ReporteService{buses: buses, ventas: ventas}
 }
 
-func (s *ReporteService) Buses(ctx context.Context, filters domain.BusFilters) outputs.ReporteBuses {
-	buses, _ := s.buses.List(ctx, 0, reportMaxRows, filters)
+func (s *ReporteService) Buses(ctx context.Context, filters domain.BusFilters) (outputs.ReporteBuses, error) {
+	buses, _, err := s.buses.List(ctx, 0, reportMaxRows, filters)
+	if err != nil {
+		return outputs.ReporteBuses{}, err
+	}
 	data := make([]outputs.BusResponse, 0, len(buses))
 	for i := range buses {
 		data = append(data, outputs.ToBusResponse(&buses[i]))
 	}
-	return buildBusesReport(data, filters, "actual", 0)
+	return buildBusesReport(data, filters, "actual", 0), nil
 }
 
 func (s *ReporteService) GeneratedBuses(count int, filters domain.BusFilters) outputs.ReporteBuses {
@@ -194,9 +197,15 @@ func buildBusesReport(data []outputs.BusResponse, filters domain.BusFilters, mod
 	}
 }
 
-func (s *ReporteService) Ventas(ctx context.Context, filters domain.VentaFilters) outputs.ReporteVentas {
-	ventas, _, _ := s.ventas.List(ctx, 0, reportMaxRows, filters)
-	total := s.ventas.Count(ctx, filters)
+func (s *ReporteService) Ventas(ctx context.Context, filters domain.VentaFilters) (outputs.ReporteVentas, error) {
+	ventas, _, err := s.ventas.List(ctx, 0, reportMaxRows, filters)
+	if err != nil {
+		return outputs.ReporteVentas{}, err
+	}
+	total, err := s.ventas.Count(ctx, filters)
+	if err != nil {
+		return outputs.ReporteVentas{}, err
+	}
 
 	resumen := outputs.ReporteVentasResumen{Total: total}
 	clientes := map[string]struct{}{}
@@ -226,7 +235,7 @@ func (s *ReporteService) Ventas(ctx context.Context, filters domain.VentaFilters
 		},
 		Resumen: resumen,
 		Data:    outputs.ToVentaResponses(ventas),
-	}
+	}, nil
 }
 
 func round2(v float64) float64 {

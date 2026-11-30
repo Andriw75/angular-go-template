@@ -11,6 +11,10 @@ func NewPermisoHandler(deps *Dependencies) *PermisoHandler {
 }
 
 func (h *PermisoHandler) List(w http.ResponseWriter, r *http.Request) {
-	permisos := h.deps.PermisoStore.FindAll(r.Context())
+	permisos, err := h.deps.PermisoStore.FindAll(r.Context())
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, permisos)
 }

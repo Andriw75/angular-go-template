@@ -38,9 +38,11 @@ func normalizeVenta(input inputs.VentaInput) (domain.Venta, error) {
 
 	fecha := time.Now()
 	if input.Fecha != "" {
-		if t, err := time.Parse("2006-01-02", input.Fecha); err == nil {
-			fecha = t
+		t, err := time.Parse("2006-01-02", input.Fecha)
+		if err != nil {
+			return domain.Venta{}, domain.Validation("fecha debe usar el formato YYYY-MM-DD")
 		}
+		fecha = t
 	}
 
 	serie := strings.ToUpper(strings.TrimSpace(input.Serie))
@@ -61,13 +63,19 @@ func normalizeVenta(input inputs.VentaInput) (domain.Venta, error) {
 		if it.PrecioUnitario < 0 {
 			return domain.Venta{}, domain.Validation("el precio no puede ser negativo")
 		}
+		if it.Descuento < 0 {
+			return domain.Venta{}, domain.Validation("el descuento no puede ser negativo")
+		}
+		if it.ImpuestoPorcentaje < 0 || it.ImpuestoPorcentaje > 100 {
+			return domain.Venta{}, domain.Validation("el impuesto debe estar entre 0 y 100")
+		}
 		if strings.TrimSpace(it.Descripcion) == "" {
 			return domain.Venta{}, domain.Validation("la descripcion del item es obligatoria")
 		}
 
 		base := it.Cantidad*it.PrecioUnitario - it.Descuento
 		if base < 0 {
-			base = 0
+			return domain.Venta{}, domain.Validation("el descuento no puede superar el importe de la linea")
 		}
 		lineTax := base * it.ImpuestoPorcentaje / 100
 		lineTotal := base + lineTax
@@ -247,25 +255,33 @@ func (s *VentaStore) loadItems(ctx context.Context, ventaID int64) ([]domain.Ven
 
 	items := make([]domain.VentaItem, 0)
 	for rows.Next() {
-		var (
-			it         domain.VentaItem
-			productoID sql.NullInt64
-		)
-		if err := rows.Scan(&it.ID, &it.VentaID, &productoID, &it.Descripcion, &it.Cantidad,
-			&it.PrecioUnitario, &it.Descuento, &it.ImpuestoPorcentaje, &it.Subtotal,
-			&it.Impuesto, &it.Total); err != nil {
+		item, err := scanVentaItem(rows)
+		if err != nil {
 			return nil, err
 		}
-		if productoID.Valid {
-			v := productoID.Int64
-			it.ProductoID = &v
-		}
-		items = append(items, it)
+		items = append(items, *item)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	return items, nil
+}
+
+func scanVentaItem(sc rowScanner) (*domain.VentaItem, error) {
+	var (
+		it         domain.VentaItem
+		productoID sql.NullInt64
+	)
+	if err := sc.Scan(&it.ID, &it.VentaID, &productoID, &it.Descripcion, &it.Cantidad,
+		&it.PrecioUnitario, &it.Descuento, &it.ImpuestoPorcentaje, &it.Subtotal,
+		&it.Impuesto, &it.Total); err != nil {
+		return nil, err
+	}
+	if productoID.Valid {
+		v := productoID.Int64
+		it.ProductoID = &v
+	}
+	return &it, nil
 }
 
 func ventaWhere(f domain.VentaFilters) (string, []any) {
@@ -298,13 +314,13 @@ func ventaWhere(f domain.VentaFilters) (string, []any) {
 	return " WHERE " + strings.Join(conds, " AND "), args
 }
 
-func (s *VentaStore) Count(ctx context.Context, filters domain.VentaFilters) int {
+func (s *VentaStore) Count(ctx context.Context, filters domain.VentaFilters) (int, error) {
 	where, args := ventaWhere(filters)
 	var total int
 	if err := s.db.QueryRowContext(ctx, s.db.rebind(`SELECT COUNT(*) FROM ventas`+where), args...).Scan(&total); err != nil {
-		return 0
+		return 0, err
 	}
-	return total
+	return total, nil
 }
 
 func (s *VentaStore) List(ctx context.Context, offset, limit int, filters domain.VentaFilters) ([]domain.Venta, bool, error) {
@@ -340,14 +356,52 @@ func (s *VentaStore) List(ctx context.Context, offset, limit int, filters domain
 	// Cerrar rows antes de cargar items: SQLite usa una sola conexión.
 	rows.Close()
 
+	ventaIDs := make([]int64, 0, len(ventas))
 	for i := range ventas {
-		items, err := s.loadItems(ctx, ventas[i].ID)
-		if err != nil {
-			return nil, false, err
-		}
-		ventas[i].Items = items
+		ventaIDs = append(ventaIDs, ventas[i].ID)
+	}
+	itemsPorVenta, err := s.loadItemsForVentas(ctx, ventaIDs)
+	if err != nil {
+		return nil, false, err
+	}
+	for i := range ventas {
+		ventas[i].Items = itemsPorVenta[ventas[i].ID]
 	}
 	return ventas, hasMore, nil
+}
+
+// loadItemsForVentas carga los ítems de varias ventas en una sola consulta.
+func (s *VentaStore) loadItemsForVentas(ctx context.Context, ventaIDs []int64) (map[int64][]domain.VentaItem, error) {
+	result := make(map[int64][]domain.VentaItem, len(ventaIDs))
+	if len(ventaIDs) == 0 {
+		return result, nil
+	}
+
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ventaIDs)), ",")
+	args := make([]any, 0, len(ventaIDs))
+	for _, id := range ventaIDs {
+		args = append(args, id)
+	}
+
+	q := s.db.rebind(`SELECT ` + ventaItemColumns + ` FROM venta_items
+		WHERE venta_id IN (` + placeholders + `) ORDER BY id`)
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		item, err := scanVentaItem(rows)
+		if err != nil {
+			return nil, err
+		}
+		result[item.VentaID] = append(result[item.VentaID], *item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 func (s *VentaStore) Emit(ctx context.Context, id int64) (domain.Venta, error) {

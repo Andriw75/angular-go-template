@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	"back/domain"
@@ -18,18 +19,27 @@ func NewUserStore(db *DB, crypt *auth.CryptManager) *UserStore {
 	return &UserStore{db: db, crypt: crypt}
 }
 
+const userColumns = `id, username, email, password, activo, must_change_password, creado_en, actualizado_en`
+
+// Create inserta el usuario y sus permisos en una sola transacción.
 func (s *UserStore) Create(ctx context.Context, input inputs.UserInput) (domain.User, error) {
 	hash, err := s.crypt.Hash(input.Password)
 	if err != nil {
 		return domain.User{}, err
 	}
 
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.User{}, err
+	}
+	defer tx.Rollback()
+
 	now := time.Now()
 	q := s.db.rebind(`INSERT INTO users (username, email, password, activo, must_change_password, creado_en, actualizado_en)
 		VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`)
 
 	var id int64
-	err = s.db.QueryRowContext(ctx, q,
+	err = tx.QueryRowContext(ctx, q,
 		input.Username, input.Email, hash, boolInt(input.Activo), boolInt(input.MustChangePassword),
 		formatTime(now), formatTime(now),
 	).Scan(&id)
@@ -44,7 +54,10 @@ func (s *UserStore) Create(ctx context.Context, input inputs.UserInput) (domain.
 	if permisos == nil {
 		permisos = []string{}
 	}
-	if err := s.replacePermisos(ctx, id, permisos); err != nil {
+	if err := s.replacePermisosTx(ctx, tx, id, permisos); err != nil {
+		return domain.User{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return domain.User{}, err
 	}
 
@@ -61,10 +74,19 @@ func (s *UserStore) Create(ctx context.Context, input inputs.UserInput) (domain.
 	}, nil
 }
 
+// Update modifica usuario y permisos en una sola transacción. Usa
+// actualizado_en como control de concurrencia optimista.
 func (s *UserStore) Update(ctx context.Context, id int64, input inputs.UserUpdateInput) error {
-	existing, err := s.FindByID(ctx, id)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
+	}
+	defer tx.Rollback()
+
+	row := tx.QueryRowContext(ctx, s.db.rebind(`SELECT `+userColumns+` FROM users WHERE id = ?`), id)
+	existing, err := scanUserRow(row)
+	if err != nil {
+		return translateDBError(err, "usuario no encontrado")
 	}
 
 	if input.Username != nil {
@@ -92,7 +114,7 @@ func (s *UserStore) Update(ctx context.Context, id int64, input inputs.UserUpdat
 	existing.ActualizadoEn = time.Now()
 
 	q := s.db.rebind(`UPDATE users SET username = ?, email = ?, password = ?, activo = ?, must_change_password = ?, actualizado_en = ? WHERE id = ? AND actualizado_en = ?`)
-	res, err := s.db.ExecContext(ctx, q,
+	res, err := tx.ExecContext(ctx, q,
 		existing.Username, existing.Email, existing.Password, boolInt(existing.Activo),
 		boolInt(existing.MustChangePassword), formatTime(existing.ActualizadoEn), id, formatTime(oldUpdated),
 	)
@@ -107,11 +129,11 @@ func (s *UserStore) Update(ctx context.Context, id int64, input inputs.UserUpdat
 	}
 
 	if input.Permisos != nil {
-		if err := s.replacePermisos(ctx, id, *input.Permisos); err != nil {
+		if err := s.replacePermisosTx(ctx, tx, id, *input.Permisos); err != nil {
 			return err
 		}
 	}
-	return nil
+	return tx.Commit()
 }
 
 // UpdatePassword cambia el hash y el flag de cambio obligatorio. Se usa tanto
@@ -141,7 +163,7 @@ func (s *UserStore) Delete(ctx context.Context, id int64) error {
 }
 
 func (s *UserStore) FindByUsername(ctx context.Context, username string) (*domain.User, error) {
-	q := s.db.rebind(`SELECT id, username, email, password, activo, must_change_password, creado_en, actualizado_en FROM users WHERE username = ?`)
+	q := s.db.rebind(`SELECT ` + userColumns + ` FROM users WHERE username = ?`)
 	user, err := s.scanUser(ctx, q, username)
 	if err != nil {
 		return nil, translateDBError(err, "usuario no encontrado")
@@ -150,7 +172,7 @@ func (s *UserStore) FindByUsername(ctx context.Context, username string) (*domai
 }
 
 func (s *UserStore) FindByID(ctx context.Context, id int64) (*domain.User, error) {
-	q := s.db.rebind(`SELECT id, username, email, password, activo, must_change_password, creado_en, actualizado_en FROM users WHERE id = ?`)
+	q := s.db.rebind(`SELECT ` + userColumns + ` FROM users WHERE id = ?`)
 	user, err := s.scanUser(ctx, q, id)
 	if err != nil {
 		return nil, translateDBError(err, "usuario no encontrado")
@@ -158,10 +180,11 @@ func (s *UserStore) FindByID(ctx context.Context, id int64) (*domain.User, error
 	return user, nil
 }
 
-func (s *UserStore) FindAll(ctx context.Context) []domain.User {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, username, email, password, activo, must_change_password, creado_en, actualizado_en FROM users ORDER BY id`)
+// FindAll carga usuarios y permisos en dos consultas para evitar N+1.
+func (s *UserStore) FindAll(ctx context.Context) ([]domain.User, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+userColumns+` FROM users ORDER BY id`)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer rows.Close()
 
@@ -169,18 +192,46 @@ func (s *UserStore) FindAll(ctx context.Context) []domain.User {
 	for rows.Next() {
 		u, err := scanUserRow(rows)
 		if err != nil {
-			return users
+			return nil, err
 		}
 		users = append(users, *u)
 	}
-	// Cerrar rows antes de consultar permisos: SQLite usa una sola conexión y
-	// una consulta anidada dentro del bucle bloquearía la conexión.
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// Cerrar rows antes de la consulta de permisos: SQLite usa una sola conexión.
 	rows.Close()
 
-	for i := range users {
-		users[i].Permisos = s.loadPermisos(ctx, users[i].ID)
+	permRows, err := s.db.QueryContext(ctx, `SELECT up.user_id, p.nombre
+		FROM user_permissions up
+		JOIN permissions p ON p.id = up.permission_id
+		ORDER BY up.user_id, p.nombre`)
+	if err != nil {
+		return nil, err
 	}
-	return users
+	defer permRows.Close()
+
+	permisos := make(map[int64][]string)
+	for permRows.Next() {
+		var userID int64
+		var nombre string
+		if err := permRows.Scan(&userID, &nombre); err != nil {
+			return nil, err
+		}
+		permisos[userID] = append(permisos[userID], nombre)
+	}
+	if err := permRows.Err(); err != nil {
+		return nil, err
+	}
+
+	for i := range users {
+		perm := permisos[users[i].ID]
+		if perm == nil {
+			perm = []string{}
+		}
+		users[i].Permisos = perm
+	}
+	return users, nil
 }
 
 func (s *UserStore) scanUser(ctx context.Context, query string, arg any) (*domain.User, error) {
@@ -189,7 +240,11 @@ func (s *UserStore) scanUser(ctx context.Context, query string, arg any) (*domai
 	if err != nil {
 		return nil, err
 	}
-	u.Permisos = s.loadPermisos(ctx, u.ID)
+	permisos, err := s.loadPermisos(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	u.Permisos = permisos
 	return u, nil
 }
 
@@ -216,37 +271,38 @@ func scanUserRow(sc rowScanner) (*domain.User, error) {
 	return &u, nil
 }
 
-func (s *UserStore) loadPermisos(ctx context.Context, userID int64) []string {
+func (s *UserStore) loadPermisos(ctx context.Context, userID int64) ([]string, error) {
 	q := s.db.rebind(`SELECT p.nombre FROM permissions p
 		JOIN user_permissions up ON up.permission_id = p.id
 		WHERE up.user_id = ? ORDER BY p.nombre`)
 	rows, err := s.db.QueryContext(ctx, q, userID)
 	if err != nil {
-		return []string{}
+		return nil, err
 	}
 	defer rows.Close()
 
 	permisos := []string{}
 	for rows.Next() {
 		var name string
-		if err := rows.Scan(&name); err == nil {
-			permisos = append(permisos, name)
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
 		}
+		permisos = append(permisos, name)
 	}
 	if err := rows.Err(); err != nil {
-		return []string{}
+		return nil, err
 	}
-	return permisos
+	return permisos, nil
 }
 
-func (s *UserStore) replacePermisos(ctx context.Context, userID int64, permisos []string) error {
-	if _, err := s.db.ExecContext(ctx, s.db.rebind(`DELETE FROM user_permissions WHERE user_id = ?`), userID); err != nil {
+func (s *UserStore) replacePermisosTx(ctx context.Context, tx *sql.Tx, userID int64, permisos []string) error {
+	if _, err := tx.ExecContext(ctx, s.db.rebind(`DELETE FROM user_permissions WHERE user_id = ?`), userID); err != nil {
 		return err
 	}
 	q := s.db.rebind(`INSERT INTO user_permissions (user_id, permission_id)
 		SELECT ?, id FROM permissions WHERE nombre = ?`)
 	for _, name := range permisos {
-		res, err := s.db.ExecContext(ctx, q, userID, name)
+		res, err := tx.ExecContext(ctx, q, userID, name)
 		if err != nil {
 			return err
 		}
