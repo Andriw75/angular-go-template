@@ -458,7 +458,9 @@ func TestTokenLimitsCaptchaFailuresByIP(t *testing.T) {
 func TestTokenLimitsLoginAttemptsByIP(t *testing.T) {
 	handler, _, _ := newTestAuthHandler(t)
 	enableCaptcha(t, handler)
-	handler.deps.LoginIPLimiter = auth.NewRateLimiter(60, 1)
+	// 1 intento por minuto: con -race bcrypt puede tardar mas de un segundo y un
+	// bucket de 1 token/segundo se recargaria antes del segundo intento.
+	handler.deps.LoginIPLimiter = auth.NewRateLimiter(1, 1)
 
 	body := "username=active&password=whatever&captcha_token=token&captcha_nonce=0000&captcha_answer=ABCDE"
 	req := httptest.NewRequest(http.MethodPost, "/auth/token", strings.NewReader(body))
