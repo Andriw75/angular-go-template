@@ -2,11 +2,11 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"mime"
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -37,10 +37,10 @@ func (h *DocumentoHandler) List(w http.ResponseWriter, r *http.Request) {
 		limit = 20
 	}
 	filters := domain.DocumentoFilters{
-		Q:      q.Get("q"),
-		Tipo:   q.Get("tipo"),
-		Serie:  q.Get("serie"),
-		Estado: q.Get("estado"),
+		Q:      strings.TrimSpace(q.Get("q")),
+		Tipo:   strings.TrimSpace(q.Get("tipo")),
+		Serie:  strings.TrimSpace(q.Get("serie")),
+		Estado: strings.TrimSpace(q.Get("estado")),
 	}
 	docs, hasMore, err := h.deps.DocumentoStore.List(r.Context(), offset, limit, filters)
 	if err != nil {
@@ -62,10 +62,10 @@ func (h *DocumentoHandler) List(w http.ResponseWriter, r *http.Request) {
 func (h *DocumentoHandler) Count(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	filters := domain.DocumentoFilters{
-		Q:      q.Get("q"),
-		Tipo:   q.Get("tipo"),
-		Serie:  q.Get("serie"),
-		Estado: q.Get("estado"),
+		Q:      strings.TrimSpace(q.Get("q")),
+		Tipo:   strings.TrimSpace(q.Get("tipo")),
+		Serie:  strings.TrimSpace(q.Get("serie")),
+		Estado: strings.TrimSpace(q.Get("estado")),
 	}
 	total, err := h.deps.DocumentoStore.Count(r.Context(), filters)
 	if err != nil {
@@ -167,7 +167,7 @@ func (h *DocumentoHandler) Annul(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Motivo string `json:"motivo"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	_ = decodeJSON(r, &body)
 	claims := GetClaims(r.Context())
 	var userID int64
 	if claims != nil {
@@ -183,7 +183,7 @@ func (h *DocumentoHandler) Annul(w http.ResponseWriter, r *http.Request) {
 
 func (h *DocumentoHandler) GenerateBuses(w http.ResponseWriter, r *http.Request) {
 	var p services.BusesDocumentParams
-	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+	if err := decodeJSON(r, &p); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
@@ -219,7 +219,7 @@ func (h *DocumentoHandler) GenerateVenta(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var p services.VentaDocumentParams
-	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+	if err := decodeJSON(r, &p); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}

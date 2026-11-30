@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -128,7 +127,7 @@ func (h *CategoriaHandler) ReorderImages(w http.ResponseWriter, r *http.Request)
 
 func (h *CategoriaHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var input inputs.CategoriaInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+	if err := decodeJSON(r, &input); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
@@ -166,7 +165,7 @@ func (h *CategoriaHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var input inputs.CategoriaUpdateInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+	if err := decodeJSON(r, &input); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}

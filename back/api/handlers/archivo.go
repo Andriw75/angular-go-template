@@ -3,7 +3,6 @@ package handlers
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -124,7 +123,7 @@ func NewArchivoHandler(deps *Dependencies) *ArchivoHandler {
 func (h *ArchivoHandler) List(w http.ResponseWriter, r *http.Request) {
 	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	q := r.URL.Query().Get("q")
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
 
 	if limit <= 0 || limit > 100 {
 		limit = 20
@@ -159,7 +158,7 @@ func (h *ArchivoHandler) Count(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	total, err := h.deps.ArchivoStore.CountForUser(r.Context(), r.URL.Query().Get("q"), claims.UserID)
+	total, err := h.deps.ArchivoStore.CountForUser(r.Context(), strings.TrimSpace(r.URL.Query().Get("q")), claims.UserID)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "error al contar archivos")
 		return
@@ -375,7 +374,7 @@ func (h *ArchivoHandler) UpdateVisibilidad(w http.ResponseWriter, r *http.Reques
 	var body struct {
 		Visibilidad domain.Visibilidad `json:"visibilidad"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeJSON(r, &body); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}

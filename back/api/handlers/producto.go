@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -142,7 +141,7 @@ func (h *ProductoHandler) validateCategoria(ctx context.Context, id int64) bool 
 
 func (h *ProductoHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var input inputs.ProductoInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+	if err := decodeJSON(r, &input); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
@@ -188,7 +187,7 @@ func (h *ProductoHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var input inputs.ProductoUpdateInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+	if err := decodeJSON(r, &input); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}

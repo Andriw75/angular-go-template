@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"time"
@@ -30,7 +29,7 @@ func (h *InstalacionHandler) List(w http.ResponseWriter, r *http.Request) {
 
 func (h *InstalacionHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var input inputs.InstalacionInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+	if err := decodeJSON(r, &input); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
@@ -100,7 +99,7 @@ func (h *InstalacionHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var input inputs.InstalacionUpdateInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+	if err := decodeJSON(r, &input); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}

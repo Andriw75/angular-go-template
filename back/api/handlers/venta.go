@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -74,7 +73,7 @@ func (h *VentaHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 
 func (h *VentaHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var input inputs.VentaInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+	if err := decodeJSON(r, &input); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
@@ -106,7 +105,7 @@ func (h *VentaHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input inputs.VentaInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+	if err := decodeJSON(r, &input); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
@@ -160,7 +159,7 @@ func (h *VentaHandler) Annul(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Motivo string `json:"motivo"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	_ = decodeJSON(r, &body)
 
 	claims := GetClaims(r.Context())
 	var userID int64
