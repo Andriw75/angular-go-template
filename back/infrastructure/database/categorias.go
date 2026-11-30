@@ -104,6 +104,9 @@ func (s *CategoriaStore) Create(ctx context.Context, c domain.Categoria) (domain
 		c.Nombre, c.Descripcion, boolInt(c.Activo), formatTime(now), formatTime(now),
 	).Scan(&c.ID)
 	if err != nil {
+		if isUniqueViolation(err) {
+			return domain.Categoria{}, domain.Conflict("conflict", "ya existe una categoría con ese nombre")
+		}
 		return domain.Categoria{}, err
 	}
 	return c, nil
@@ -116,6 +119,9 @@ func (s *CategoriaStore) Update(ctx context.Context, id int64, c domain.Categori
 	q := s.db.rebind(`UPDATE categorias SET nombre = ?, descripcion = ?, activo = ?, actualizado_en = ? WHERE id = ? AND actualizado_en = ?`)
 	res, err := s.db.ExecContext(ctx, q, c.Nombre, c.Descripcion, boolInt(c.Activo), formatTime(now), id, formatTime(oldUpdated))
 	if err != nil {
+		if isUniqueViolation(err) {
+			return domain.Conflict("conflict", "ya existe una categoría con ese nombre")
+		}
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {

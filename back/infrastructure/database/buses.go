@@ -120,10 +120,13 @@ func (s *BusStore) Create(ctx context.Context, b domain.Bus) (domain.Bus, error)
 
 	err := s.db.QueryRowContext(ctx, q,
 		b.Placa, b.Nombre, b.Marca, b.Modelo, b.Anio, b.Capacidad, b.Tipo, boolInt(b.Activo),
-		b.FechaCompra.Format("2006-01-02"), formatTimePtr(b.UltimoMantenimiento), b.Precio, b.Peso,
+		b.FechaCompra.Format("2006-01-02"), formatTimePtr(b.UltimoMantenimiento), moneyCents(b.Precio), b.Peso,
 		b.Color, b.Descripcion, formatTime(now), formatTime(now),
 	).Scan(&b.ID)
 	if err != nil {
+		if isUniqueViolation(err) {
+			return domain.Bus{}, domain.Conflict("conflict", "ya existe un bus con esa placa")
+		}
 		return domain.Bus{}, err
 	}
 	return b, nil
@@ -142,10 +145,13 @@ func (s *BusStore) Update(ctx context.Context, id int64, b domain.Bus) error {
 
 	res, err := s.db.ExecContext(ctx, q,
 		b.Placa, b.Nombre, b.Marca, b.Modelo, b.Anio, b.Capacidad, b.Tipo, boolInt(b.Activo),
-		b.FechaCompra.Format("2006-01-02"), formatTimePtr(b.UltimoMantenimiento), b.Precio, b.Peso,
+		b.FechaCompra.Format("2006-01-02"), formatTimePtr(b.UltimoMantenimiento), moneyCents(b.Precio), b.Peso,
 		b.Color, b.Descripcion, formatTime(now), id, formatTime(oldUpdated),
 	)
 	if err != nil {
+		if isUniqueViolation(err) {
+			return domain.Conflict("conflict", "ya existe un bus con esa placa")
+		}
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
@@ -170,6 +176,7 @@ func scanBus(sc rowScanner) (*domain.Bus, error) {
 	var (
 		b           domain.Bus
 		activo      int64
+		precioCents int64
 		fecha       string
 		ultimo      sql.NullString
 		creado      string
@@ -177,11 +184,12 @@ func scanBus(sc rowScanner) (*domain.Bus, error) {
 	)
 	if err := sc.Scan(
 		&b.ID, &b.Placa, &b.Nombre, &b.Marca, &b.Modelo, &b.Anio, &b.Capacidad,
-		&b.Tipo, &activo, &fecha, &ultimo, &b.Precio, &b.Peso, &b.Color,
+		&b.Tipo, &activo, &fecha, &ultimo, &precioCents, &b.Peso, &b.Color,
 		&b.Descripcion, &creado, &actualizado,
 	); err != nil {
 		return nil, err
 	}
+	b.Precio = moneyFloat(precioCents)
 	b.Activo = intBool(activo)
 	b.FechaCompra = parseTime(fecha)
 	if ultimo.Valid {

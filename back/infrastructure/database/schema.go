@@ -5,8 +5,9 @@ import "fmt"
 func schema(d Dialect) []string {
 	pk := d.AutoIncrementPK()
 	flt := d.FloatType()
+	money := "BIGINT" // céntimos, no coma flotante
 
-	return []string{
+	stmts := []string{
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS permissions (
 			id %s,
 			nombre TEXT NOT NULL UNIQUE,
@@ -50,7 +51,7 @@ func schema(d Dialect) []string {
 			descripcion TEXT NOT NULL DEFAULT '',
 			creado_en TEXT NOT NULL,
 			actualizado_en TEXT NOT NULL
-		)`, pk, flt, flt),
+		)`, pk, money, flt),
 
 		`CREATE INDEX IF NOT EXISTS idx_buses_activo_tipo ON buses (activo, tipo)`,
 		`CREATE INDEX IF NOT EXISTS idx_buses_fecha_compra ON buses (fecha_compra)`,
@@ -89,7 +90,7 @@ func schema(d Dialect) []string {
 			activo INTEGER NOT NULL DEFAULT 1,
 			creado_en TEXT NOT NULL,
 			actualizado_en TEXT NOT NULL
-		)`, pk, flt),
+		)`, pk, money),
 
 		`CREATE INDEX IF NOT EXISTS idx_productos_categoria ON productos (categoria_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_productos_activo ON productos (activo)`,
@@ -168,7 +169,7 @@ func schema(d Dialect) []string {
 			user_id BIGINT NOT NULL DEFAULT 0,
 			creado_en TEXT NOT NULL,
 			actualizado_en TEXT NOT NULL
-		)`, pk, flt, flt, flt, flt),
+		)`, pk, money, money, money, money),
 
 		`CREATE INDEX IF NOT EXISTS idx_ventas_fecha ON ventas (fecha)`,
 		`CREATE INDEX IF NOT EXISTS idx_ventas_estado ON ventas (estado)`,
@@ -187,7 +188,7 @@ func schema(d Dialect) []string {
 			subtotal %s NOT NULL DEFAULT 0,
 			impuesto %s NOT NULL DEFAULT 0,
 			total %s NOT NULL DEFAULT 0
-		)`, pk, flt, flt, flt, flt, flt, flt, flt),
+		)`, pk, flt, money, money, flt, money, money, money),
 
 		`CREATE INDEX IF NOT EXISTS idx_venta_items_venta ON venta_items (venta_id)`,
 
@@ -258,5 +259,14 @@ func schema(d Dialect) []string {
 		)`, pk),
 
 		`CREATE INDEX IF NOT EXISTS idx_documento_eventos_doc ON documento_eventos (documento_id)`,
+
+		// Claves de negocio únicas. Se mantienen también en la migración 2 para
+		// bases que ya existían antes de versionar el esquema.
+		`CREATE UNIQUE INDEX IF NOT EXISTS ux_buses_placa ON buses (LOWER(placa))`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS ux_users_username ON users (LOWER(username))`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS ux_users_email ON users (LOWER(email))`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS ux_categorias_nombre ON categorias (LOWER(nombre))`,
 	}
+	stmts = append(stmts, requestLogStatements(d)...)
+	return stmts
 }

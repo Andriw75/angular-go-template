@@ -45,7 +45,7 @@ func (s *UserStore) Create(ctx context.Context, input inputs.UserInput) (domain.
 	).Scan(&id)
 	if err != nil {
 		if isUniqueViolation(err) {
-			return domain.User{}, domain.Conflict("conflict", "el username ya existe")
+			return domain.User{}, domain.Conflict("conflict", "el username o el email ya existen")
 		}
 		return domain.User{}, err
 	}
@@ -120,7 +120,7 @@ func (s *UserStore) Update(ctx context.Context, id int64, input inputs.UserUpdat
 	)
 	if err != nil {
 		if isUniqueViolation(err) {
-			return domain.Conflict("conflict", "el username ya existe")
+			return domain.Conflict("conflict", "el username o el email ya existen")
 		}
 		return err
 	}

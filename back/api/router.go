@@ -14,7 +14,7 @@ func NewRouter(deps *handlers.Dependencies) chi.Router {
 
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
-	r.Use(requestLogger)
+	r.Use(requestLogger(deps.RequestLogWriter))
 	r.Use(middleware.Recoverer)
 	r.Use(securityHeaders)
 	r.Use(corsMiddleware(deps.Config.CORSOrigin))
