@@ -117,6 +117,8 @@ Checklist del handler:
 - [ ] Lee filtros con `strings.TrimSpace`.
 - [ ] Valida `id` con `strconv.ParseInt` y responde `400 invalid id`.
 - [ ] Usa `http.MaxBytesReader` para JSON (1 MiB es la convención).
+- [ ] Decodifica JSON con `decodeJSON(r, &input)`: recorta espacios de los
+      campos de texto y respeta las contraseñas.
 - [ ] Devuelve `201` al crear y `200` al actualizar/leer.
 - [ ] Usa `writeError(w, r, err)` para errores de negocio.
 - [ ] No filtres permisos solo en el frontend: la ruta debe exigirlos.
@@ -233,6 +235,9 @@ Copia el patrón de `buses/modal.ts`:
 - Defaults de creación.
 - Validación de cliente para lo que el backend no valida (por ejemplo, precios
   negativos).
+- No hace falta recortar espacios a mano: `provideTrimInputs()` los quita al
+  salir del campo y `trimBodyInterceptor` antes de enviar. Las contraseñas se
+  respetan tal cual.
 - **Crear** envía todo; **editar** envía solo el diff (`buildChanges`).
 - Si hay imágenes, muestra `ImageManager` solo en edición y después de guardar.
 
