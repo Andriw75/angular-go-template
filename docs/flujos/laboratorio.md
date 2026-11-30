@@ -9,6 +9,11 @@ Es un recurso **compartido por diseño**: cualquier usuario autenticado puede
 crear tareas, ver las de todos y cancelarlas. No se filtra por dueño ni requiere
 un permiso adicional; los límites de concurrencia son la única protección.
 
+> **Riesgo aceptado / uso previsto:** es una herramienta de desarrollo. No debe
+> exponerse en producción tal cual. Si se despliega fuera de un entorno de
+> confianza, añade un permiso `laboratorio`, filtra por `owner_id` o desactiva
+> el módulo con una variable de entorno.
+
 Tiene dos modos:
 
 | Modo        | Ciclo de vida                                             | Cancelación                         |

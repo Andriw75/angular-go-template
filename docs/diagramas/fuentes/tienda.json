@@ -90,7 +90,7 @@
       "icon": "backend",
       "yOffset": 90,
       "sources": [
-        { "path": "back/api/handlers/categoria.go", "line": 123, "end_line": 248 },
+        { "path": "back/api/handlers/categoria.go", "line": 208, "end_line": 239 },
         { "path": "back/api/handlers/producto.go", "line": 136, "end_line": 257 }
       ]
     },
@@ -103,7 +103,7 @@
       "sublabel": "categorias, productos, imagenes",
       "icon": "database",
       "sources": [
-        { "path": "back/infrastructure/database/schema.go", "line": 64, "end_line": 90 }
+        { "path": "back/infrastructure/database/schema.go", "line": 73, "end_line": 120 }
       ]
     },
     {

@@ -18,7 +18,15 @@ Cada ruta declara **explícitamente** uno de estos niveles. No se pone
 | `owner` | `AuthMiddleware()` + comparar `claims.UserID` | `/archivos/{id}` |
 
 Decisiones actuales:
-- `/instalaciones`: **solo autenticado** (decisión del equipo).
+- `/instalaciones`: **solo autenticado** (decisión del equipo). Cualquier
+  usuario con sesión puede listar, crear, editar y eliminar instalaciones; no
+  hay ownership ni permiso adicional. Es un módulo de demostración del template,
+  no un modelo multi-tenant. Riesgo aceptado y documentado en
+  [docs/flujos/instalaciones-mapas.md](docs/flujos/instalaciones-mapas.md).
+- `/lab`: **solo autenticado** y compartido por diseño. Cualquier usuario puede
+  crear tareas, ver las de todos y cancelarlas; los límites de concurrencia son
+  la única protección. No debe exponerse en producción tal cual. Ver
+  [docs/flujos/laboratorio.md](docs/flujos/laboratorio.md).
 - `/documentos`: permiso `documentos`; el recurso es global para quien tenga ese
   permiso. Si en el futuro se requiere aislamiento por usuario, usar `user_id`
   (ya existe en la tabla `documentos`).
@@ -261,7 +269,20 @@ de larga duración, usar `http.NewResponseController(w).SetWriteDeadline`.
 
 ---
 
-## 13. Checklist antes de desplegar
+## 13. Validación de entrada
+
+Los handlers validan en servidor con tres perfiles deliberadamente distintos
+(permisivo, estándar y estricto) para que el template muestre varias estrategias.
+Las reglas viven en `back/services/validation.go` y
+`back/api/handlers/validation.go`. Detalle:
+[docs/arquitectura/validaciones.md](docs/arquitectura/validaciones.md).
+
+Las contraseñas **no** se recortan al decodificar JSON ni al perder el foco en
+el frontend: un espacio puede formar parte del secreto.
+
+---
+
+## 14. Checklist antes de desplegar
 
 - [ ] `JWT_SECRET` generado y de 32+ caracteres.
 - [ ] `APP_ENV=production` con `COOKIE_SECURE`, JWT store/load y TLS de BD.

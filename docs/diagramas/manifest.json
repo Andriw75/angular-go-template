@@ -43,7 +43,7 @@
       "artifact_sha256": "bd91fe4240a4ae5114e2cc1c6525d741685a6a2aca8538d878f580cd61d90449"
     },
     "tienda": {
-      "spec_sha256": "423d518c924b090ee974c50a84cd68794a7ca96c64c6ab833f988b5172575a72",
+      "spec_sha256": "eae93de6c59562161c02865d343440f73643cd1611cd11e725a575820cb19779",
       "artifact_sha256": "1ccfac46decc3c9e49732aae20f5867cd4a2eaf39bf00019000dc648c6315dc2"
     },
     "usuarios-permisos": {

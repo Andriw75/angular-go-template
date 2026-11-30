@@ -8,6 +8,10 @@ routers) usando **Leaflet** con tiles de OpenStreetMap.
 - No requiere permiso específico: la ruta usa `AuthMiddleware()` y el menú
   **Mapas** no tiene `requiredPermission`. Cualquier usuario logueado puede
   entrar.
+- **Riesgo aceptado / uso previsto:** cualquier usuario autenticado puede crear,
+  editar y eliminar instalaciones, sin ownership ni bloqueo optimista. Es un
+  módulo de demostración del template; si se usa con datos reales, añade el
+  permiso `mapas` y un modelo de propiedad.
 - `GET /instalaciones` devuelve **todo** el listado en una sola llamada; los
   filtros y la búsqueda se resuelven en cliente con un store.
 - Se puede crear, editar y eliminar desde el mapa (clic derecho), desde la lista
