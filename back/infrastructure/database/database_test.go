@@ -2,6 +2,8 @@ package database
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"math"
 	"path/filepath"
@@ -54,7 +56,7 @@ func TestUserCreateRollsBackOnInvalidPermission(t *testing.T) {
 	_, err := store.Create(context.Background(), inputs.UserInput{
 		Username: "admin",
 		Email:    "admin@example.com",
-		Password: "ClaveSegura123",
+		Password: testPassword(t),
 		Activo:   true,
 		Permisos: []string{"permiso_que_no_existe"},
 	})
@@ -73,7 +75,7 @@ func TestUserUpdateKeepsPermissionsOnFailure(t *testing.T) {
 	created, err := store.Create(context.Background(), inputs.UserInput{
 		Username: "admin",
 		Email:    "admin@example.com",
-		Password: "ClaveSegura123",
+		Password: testPassword(t),
 		Activo:   true,
 		Permisos: []string{"usuarios"},
 	})
@@ -158,7 +160,7 @@ func TestUserFindAllLoadsPermissions(t *testing.T) {
 	if _, err := store.Create(context.Background(), inputs.UserInput{
 		Username: "admin",
 		Email:    "admin@example.com",
-		Password: "ClaveSegura123",
+		Password: testPassword(t),
 		Activo:   true,
 		Permisos: []string{"buses", "usuarios"},
 	}); err != nil {
@@ -421,7 +423,7 @@ func TestUniqueBusinessKeys(t *testing.T) {
 	}
 
 	users := NewUserStore(db, auth.NewCryptManager())
-	base := inputs.UserInput{Password: "ClaveSegura123", Activo: true}
+	base := inputs.UserInput{Password: testPassword(t), Activo: true}
 	base.Username, base.Email = "usuario1", "persona@example.com"
 	if _, err := users.Create(ctx, base); err != nil {
 		t.Fatalf("crear usuario: %v", err)
@@ -500,3 +502,14 @@ func TestRequestLogListAndSummary(t *testing.T) {
 }
 
 func ptrString(value string) *string { return &value }
+
+// testPassword genera una contraseña válida en runtime para no versionar
+// literales que Gitleaks confundiría con credenciales reales.
+func testPassword(t *testing.T) string {
+	t.Helper()
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		t.Fatalf("generar contraseña de test: %v", err)
+	}
+	return "T" + hex.EncodeToString(b)
+}
