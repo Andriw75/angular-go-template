@@ -72,7 +72,10 @@ func main() {
 
 	activos := cache.NewActivosStore()
 	sseHub := handlers.NewSSEHub()
-	requestLogWriter := services.NewRequestLogWriter(database.NewRequestLogStore(db), 2048)
+	requestLogStore := database.NewRequestLogStore(db)
+	requestLogWriter := services.NewRequestLogWriter(requestLogStore, 2048)
+	retentionCtx, stopRetention := context.WithCancel(context.Background())
+	go services.RunRequestLogRetention(retentionCtx, requestLogStore, cfg.RequestLogRetentionDays, 24*time.Hour)
 
 	deps := &handlers.Dependencies{
 		Config:                cfg,
@@ -98,6 +101,7 @@ func main() {
 		SSEHub:                sseHub,
 		Storage:               storage.NewStorage(cfg.PrivateImagesDir()),
 		SlowQueryStore:        database.NewLabStore(db, handlers.NewLabNotifier(sseHub), 10, 5, 600, 2_000_000),
+		RequestLogStore:       requestLogStore,
 		RequestLogWriter:      requestLogWriter,
 	}
 	seedActivos(deps.MensajeStore, activos)
@@ -160,6 +164,7 @@ func main() {
 	}
 
 	// Vaciar la auditoría pendiente después de que dejen de entrar peticiones.
+	stopRetention()
 	logCtx, cancelLog := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancelLog()
 	if err := requestLogWriter.Close(logCtx); err != nil {
