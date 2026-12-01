@@ -37,6 +37,7 @@ func NewRouter(deps *handlers.Dependencies) chi.Router {
 	documentoHandler := handlers.NewDocumentoHandler(deps)
 	labHandler := handlers.NewLabHandler(deps)
 	sseHandler := handlers.NewSSEHandler(deps)
+	auditoriaHandler := handlers.NewAuditoriaHandler(deps)
 
 	r.Route("/auth", func(r chi.Router) {
 		r.Use(middleware.Timeout(30 * time.Second))
@@ -193,6 +194,13 @@ func NewRouter(deps *handlers.Dependencies) chi.Router {
 		r.Get("/slow-queries", labHandler.List)
 		r.Post("/slow-queries", labHandler.Start)
 		r.Post("/slow-queries/{id}/cancel", labHandler.Cancel)
+	})
+
+	r.Route("/auditoria", func(r chi.Router) {
+		r.Use(middleware.Timeout(30 * time.Second))
+		r.Use(authHandler.AuthMiddleware("auditoria"))
+		r.Get("/", auditoriaHandler.List)
+		r.Get("/resumen", auditoriaHandler.Resumen)
 	})
 
 	return r

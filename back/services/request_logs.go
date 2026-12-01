@@ -96,3 +96,41 @@ func (w *RequestLogWriter) insert(entry store.RequestLogEntry) {
 		slog.Warn("no se pudo guardar request_log", "error", err, "method", entry.Method, "route", entry.Route)
 	}
 }
+
+// RunRequestLogRetention borra la auditoría más antigua que retentionDays.
+// retentionDays = 0 desactiva la limpieza. Se ejecuta al arrancar y luego cada
+// interval (24h por defecto).
+func RunRequestLogRetention(ctx context.Context, logs store.RequestLogStore, retentionDays int, interval time.Duration) {
+	if logs == nil || retentionDays <= 0 {
+		return
+	}
+	if interval <= 0 {
+		interval = 24 * time.Hour
+	}
+
+	prune := func() {
+		cutoff := time.Now().AddDate(0, 0, -retentionDays)
+		pruneCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		deleted, err := logs.DeleteBefore(pruneCtx, cutoff)
+		if err != nil {
+			slog.Warn("no se pudo limpiar request_logs", "error", err)
+			return
+		}
+		if deleted > 0 {
+			slog.Info("request_logs antiguos eliminados", "count", deleted, "desde", cutoff.Format(time.RFC3339))
+		}
+	}
+
+	prune()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			prune()
+		}
+	}
+}

@@ -13,31 +13,32 @@ import (
 )
 
 type Config struct {
-	AppEnv               string
-	ServerPort           string
-	DBType               string
-	DBHost               string
-	DBPort               int
-	DBUser               string
-	DBPassword           string
-	DBName               string
-	DBPath               string
-	DBSSLMode            string
-	JWTSecret            string
-	JWTExpirationMin     int
-	JWTRenewMin          int
-	CookieName           string
-	CookieSecure         bool
-	CSRFCookieName       string
-	CORSOrigin           string
-	JWTStoreEnabled      bool
-	JWTLoadUserOnRenew   bool
-	PublicDir            string
-	XAccelRedirectPrefix string
-	ReportSyncTimeout    int
-	JobTTLMinutes        int
-	SSERevalidateSeconds int
-	SSEMaxMinutes        int
+	AppEnv                  string
+	ServerPort              string
+	DBType                  string
+	DBHost                  string
+	DBPort                  int
+	DBUser                  string
+	DBPassword              string
+	DBName                  string
+	DBPath                  string
+	DBSSLMode               string
+	JWTSecret               string
+	JWTExpirationMin        int
+	JWTRenewMin             int
+	CookieName              string
+	CookieSecure            bool
+	CSRFCookieName          string
+	CORSOrigin              string
+	JWTStoreEnabled         bool
+	JWTLoadUserOnRenew      bool
+	PublicDir               string
+	XAccelRedirectPrefix    string
+	ReportSyncTimeout       int
+	JobTTLMinutes           int
+	SSERevalidateSeconds    int
+	SSEMaxMinutes           int
+	RequestLogRetentionDays int
 
 	CaptchaEnabled           bool
 	CaptchaSecret            string
@@ -69,31 +70,32 @@ func LoadConfig() (*Config, error) {
 	_ = godotenv.Load()
 
 	cfg := &Config{
-		AppEnv:               getEnv("APP_ENV", "development"),
-		ServerPort:           getEnv("SERVER_PORT", ":8080"),
-		DBType:               getEnv("DB_TYPE", "sqlite"),
-		DBHost:               getEnv("DB_HOST", "localhost"),
-		DBPort:               getEnvInt("DB_PORT", 5432),
-		DBUser:               getEnv("DB_USER", "postgres"),
-		DBPassword:           getEnv("DB_PASSWORD", ""),
-		DBName:               getEnv("DB_NAME", "template"),
-		DBPath:               getEnv("DB_PATH", filepath.Join("data", "template.db")),
-		DBSSLMode:            getEnv("DB_SSLMODE", "disable"),
-		JWTSecret:            getEnv("JWT_SECRET", ""),
-		JWTExpirationMin:     getEnvInt("JWT_EXPIRATION_MINUTES", 15),
-		JWTRenewMin:          getEnvInt("JWT_RENEW_MINUTES", 5),
-		CookieName:           getEnv("COOKIE_NAME", "access_token_go"),
-		CookieSecure:         getEnvBool("COOKIE_SECURE", false),
-		CSRFCookieName:       getEnv("CSRF_COOKIE_NAME", "csrf_token"),
-		CORSOrigin:           getEnv("CORS_ORIGIN", "http://localhost:4200"),
-		JWTStoreEnabled:      getEnvBool("JWT_STORE_ENABLED", true),
-		JWTLoadUserOnRenew:   getEnvBool("JWT_LOAD_USER_ON_RENEW", true),
-		PublicDir:            getEnv("PUBLIC_DIR", ""),
-		XAccelRedirectPrefix: getEnv("X_ACCEL_REDIRECT_PREFIX", ""),
-		ReportSyncTimeout:    getEnvInt("REPORT_SYNC_TIMEOUT_SECONDS", 60),
-		JobTTLMinutes:        getEnvInt("JOB_TTL_MINUTES", 30),
-		SSERevalidateSeconds: getEnvInt("SSE_REVALIDATE_SECONDS", 30),
-		SSEMaxMinutes:        getEnvInt("SSE_MAX_MINUTES", 30),
+		AppEnv:                  getEnv("APP_ENV", "development"),
+		ServerPort:              getEnv("SERVER_PORT", ":8080"),
+		DBType:                  getEnv("DB_TYPE", "sqlite"),
+		DBHost:                  getEnv("DB_HOST", "localhost"),
+		DBPort:                  getEnvInt("DB_PORT", 5432),
+		DBUser:                  getEnv("DB_USER", "postgres"),
+		DBPassword:              getEnv("DB_PASSWORD", ""),
+		DBName:                  getEnv("DB_NAME", "template"),
+		DBPath:                  getEnv("DB_PATH", filepath.Join("data", "template.db")),
+		DBSSLMode:               getEnv("DB_SSLMODE", "disable"),
+		JWTSecret:               getEnv("JWT_SECRET", ""),
+		JWTExpirationMin:        getEnvInt("JWT_EXPIRATION_MINUTES", 15),
+		JWTRenewMin:             getEnvInt("JWT_RENEW_MINUTES", 5),
+		CookieName:              getEnv("COOKIE_NAME", "access_token_go"),
+		CookieSecure:            getEnvBool("COOKIE_SECURE", false),
+		CSRFCookieName:          getEnv("CSRF_COOKIE_NAME", "csrf_token"),
+		CORSOrigin:              getEnv("CORS_ORIGIN", "http://localhost:4200"),
+		JWTStoreEnabled:         getEnvBool("JWT_STORE_ENABLED", true),
+		JWTLoadUserOnRenew:      getEnvBool("JWT_LOAD_USER_ON_RENEW", true),
+		PublicDir:               getEnv("PUBLIC_DIR", ""),
+		XAccelRedirectPrefix:    getEnv("X_ACCEL_REDIRECT_PREFIX", ""),
+		ReportSyncTimeout:       getEnvInt("REPORT_SYNC_TIMEOUT_SECONDS", 60),
+		JobTTLMinutes:           getEnvInt("JOB_TTL_MINUTES", 30),
+		SSERevalidateSeconds:    getEnvInt("SSE_REVALIDATE_SECONDS", 30),
+		SSEMaxMinutes:           getEnvInt("SSE_MAX_MINUTES", 30),
+		RequestLogRetentionDays: getEnvInt("REQUEST_LOG_RETENTION_DAYS", 90),
 
 		// USE_CAPTCHA es el interruptor principal y no depende de APP_ENV.
 		// CAPTCHA_ENABLED se mantiene como alias de compatibilidad.
@@ -156,6 +158,9 @@ func (c *Config) Validate() error {
 	}
 	if c.SSEMaxMinutes < 1 {
 		c.SSEMaxMinutes = 30
+	}
+	if c.RequestLogRetentionDays < 0 {
+		c.RequestLogRetentionDays = 90
 	}
 	if c.JWTExpirationMin < 1 {
 		return fmt.Errorf("JWT_EXPIRATION_MINUTES debe ser mayor que cero")

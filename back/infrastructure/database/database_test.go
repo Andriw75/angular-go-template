@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"path/filepath"
 	"testing"
@@ -428,6 +429,73 @@ func TestUniqueBusinessKeys(t *testing.T) {
 	base.Username, base.Email = "usuario2", "PERSONA@example.com"
 	if _, err := users.Create(ctx, base); err == nil {
 		t.Fatal("se esperaba conflicto por email duplicado")
+	}
+}
+
+func TestRequestLogDeleteBefore(t *testing.T) {
+	db := newTestDB(t)
+	logs := NewRequestLogStore(db)
+	ctx := context.Background()
+
+	for i, created := range []time.Time{time.Now().AddDate(0, 0, -120), time.Now()} {
+		if err := logs.Insert(ctx, store.RequestLogEntry{
+			RequestID: fmt.Sprintf("req-%d", i+1),
+			Method:    "GET",
+			Route:     "/test",
+			Path:      "/test",
+			Status:    200,
+			CreatedAt: created,
+		}); err != nil {
+			t.Fatalf("insertar request_log: %v", err)
+		}
+	}
+
+	deleted, err := logs.DeleteBefore(ctx, time.Now().AddDate(0, 0, -90))
+	if err != nil {
+		t.Fatalf("borrar antiguos: %v", err)
+	}
+	if deleted != 1 {
+		t.Fatalf("borrados = %d, quiero 1", deleted)
+	}
+	if got := countRows(t, db, "request_logs"); got != 1 {
+		t.Fatalf("request_logs = %d, quiero 1", got)
+	}
+}
+
+func TestRequestLogListAndSummary(t *testing.T) {
+	db := newTestDB(t)
+	logs := NewRequestLogStore(db)
+	ctx := context.Background()
+	now := time.Now()
+
+	entries := []store.RequestLogEntry{
+		{RequestID: "1", Method: "GET", Route: "/buses", Path: "/buses", Status: 200, DurationMS: 10, CreatedAt: now},
+		{RequestID: "2", Method: "GET", Route: "/buses", Path: "/buses", Status: 500, DurationMS: 30, CreatedAt: now},
+		{RequestID: "3", Method: "POST", Route: "/ventas", Path: "/ventas", Status: 201, DurationMS: 20, CreatedAt: now},
+	}
+	for _, entry := range entries {
+		if err := logs.Insert(ctx, entry); err != nil {
+			t.Fatalf("insertar request_log: %v", err)
+		}
+	}
+
+	page, err := logs.List(ctx, store.RequestLogFilters{Offset: 0, Limit: 2})
+	if err != nil {
+		t.Fatalf("listar request_logs: %v", err)
+	}
+	if page.Total != 3 || len(page.Data) != 2 || !page.HasMore {
+		t.Fatalf("page = %+v, quiero total 3, 2 filas y has_more", page)
+	}
+
+	summary, err := logs.Summary(ctx, store.RequestLogFilters{})
+	if err != nil {
+		t.Fatalf("resumen request_logs: %v", err)
+	}
+	if summary.Total != 3 || summary.MaxDurationMS != 30 {
+		t.Fatalf("resumen = %+v, quiero total 3 y max 30", summary)
+	}
+	if len(summary.TopRoutes) == 0 || len(summary.Errors) != 1 || summary.Errors[0].Status != 500 {
+		t.Fatalf("resumen inesperado: %+v", summary)
 	}
 }
 

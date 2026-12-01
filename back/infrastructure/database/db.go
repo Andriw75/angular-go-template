@@ -84,6 +84,7 @@ func (d *DB) Seed(ctx context.Context, crypt interface {
 		{"ventas", "Gestion de ventas"},
 		{"reportes", "Generacion de reportes"},
 		{"documentos", "Gestion de documentos generados"},
+		{"auditoria", "Consulta de auditoria HTTP"},
 	}
 
 	tx, err := d.BeginTx(ctx, nil)
