@@ -1,0 +1,212 @@
+<div class="page-header">
+  <div>
+    <h1>Auditoría</h1>
+    <p class="hint">
+      Peticiones registradas por la API. No se guarda la query string; solo ruta, método, estado,
+      duración, IP y usuario.
+    </p>
+  </div>
+  <span class="count">{{ total() }} peticiones</span>
+</div>
+
+<div class="filters">
+  <label>
+    Desde
+    <input type="date" [ngModel]="desde()" (ngModelChange)="desde.set($event)" />
+  </label>
+  <label>
+    Hasta
+    <input type="date" [ngModel]="hasta()" (ngModelChange)="hasta.set($event)" />
+  </label>
+  <label>
+    Método
+    <select [ngModel]="method()" (ngModelChange)="method.set($event)">
+      <option value="">Todos</option>
+      @for (item of methods; track item) {
+        <option [value]="item">{{ item }}</option>
+      }
+    </select>
+  </label>
+  <label>
+    Ruta
+    <input
+      type="text"
+      placeholder="/buses"
+      [ngModel]="route()"
+      (ngModelChange)="route.set($event)"
+    />
+  </label>
+  <label>
+    Estado
+    <input
+      type="number"
+      min="100"
+      max="599"
+      placeholder="500"
+      [ngModel]="status()"
+      (ngModelChange)="status.set($event)"
+    />
+  </label>
+  <div class="filter-actions">
+    <button type="button" class="btn btn--primary" (click)="search()">Buscar</button>
+    <button type="button" class="btn btn--ghost" (click)="resetFilters()">Limpiar</button>
+  </div>
+</div>
+
+@if (loading()) {
+  <div class="loading">Cargando auditoría...</div>
+}
+
+@if (summary(); as s) {
+  <div class="summary-grid">
+    <div class="summary-card">
+      <span class="summary-label">Peticiones</span>
+      <strong>{{ s.total | number }}</strong>
+    </div>
+    <div class="summary-card">
+      <span class="summary-label">Duración media</span>
+      <strong>{{ s.avg_duration_ms | number: '1.0-1' }} ms</strong>
+    </div>
+    <div class="summary-card">
+      <span class="summary-label">Duración máxima</span>
+      <strong>{{ s.max_duration_ms | number }} ms</strong>
+    </div>
+    <div class="summary-card">
+      <span class="summary-label">Errores</span>
+      <strong>{{ errorCount() | number }}</strong>
+    </div>
+  </div>
+
+  <div class="panels">
+    <section class="panel">
+      <h2>Rutas más solicitadas</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Ruta</th>
+            <th>Método</th>
+            <th>Total</th>
+            <th>Media</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (item of s.top_routes; track item.route + item.method) {
+            <tr>
+              <td class="mono">{{ item.route }}</td>
+              <td>{{ item.method }}</td>
+              <td>{{ item.count }}</td>
+              <td>{{ item.avg_duration_ms | number: '1.0-1' }} ms</td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="4" class="empty">Sin datos</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </section>
+
+    <section class="panel">
+      <h2>Rutas más lentas</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Ruta</th>
+            <th>Método</th>
+            <th>Media</th>
+            <th>Máx.</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (item of s.slow_routes; track item.route + item.method) {
+            <tr>
+              <td class="mono">{{ item.route }}</td>
+              <td>{{ item.method }}</td>
+              <td>{{ item.avg_duration_ms | number: '1.0-1' }} ms</td>
+              <td>{{ item.max_duration_ms | number }} ms</td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="4" class="empty">Sin datos suficientes</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </section>
+
+    <section class="panel">
+      <h2>Errores por ruta</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Ruta</th>
+            <th>Estado</th>
+            <th>Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (item of s.errors; track item.route + item.status) {
+            <tr>
+              <td class="mono">{{ item.route }}</td>
+              <td>
+                <span [class]="statusClass(item.status)">{{ item.status }}</span>
+              </td>
+              <td>{{ item.count }}</td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="3" class="empty">Sin errores</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </section>
+  </div>
+}
+
+<section class="panel requests-panel">
+  <div class="panel-header">
+    <h2>Últimas peticiones</h2>
+    <span class="hint">Ordenadas de más reciente a más antigua.</span>
+  </div>
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th>Método</th>
+          <th>Ruta</th>
+          <th>Estado</th>
+          <th>Duración</th>
+          <th>IP</th>
+          <th>Usuario</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of rows(); track row.id) {
+          <tr>
+            <td>{{ row.creado_en | date: 'short' }}</td>
+            <td>{{ row.method }}</td>
+            <td class="mono">{{ row.route }}</td>
+            <td>
+              <span [class]="statusClass(row.status)">{{ row.status }}</span>
+            </td>
+            <td>{{ row.duration_ms }} ms</td>
+            <td class="mono">{{ row.ip || '-' }}</td>
+            <td>{{ row.user_id || 'anónimo' }}</td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="7" class="empty">Sin peticiones registradas</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  <app-pagination
+    [page]="page()"
+    [totalPages]="totalPages()"
+    [total]="total()"
+    (pageChange)="onPageChange($event)"
+  />
+</section>

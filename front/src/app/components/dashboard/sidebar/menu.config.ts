@@ -157,4 +157,13 @@ export const MENU: MenuItem[] = [
     description: 'Consultas y diagnóstico',
     icon: { component: DatabaseIcon, inputs: { size: '20' } },
   },
+  {
+    label: 'Auditoría',
+    key: 'auditoria',
+    path: '/dashboard/auditoria',
+    requiredPermission: 'auditoria',
+    group: 'Análisis',
+    description: 'Peticiones, rutas lentas y errores',
+    icon: { component: ReportIcon, inputs: { size: '20' } },
+  },
 ];

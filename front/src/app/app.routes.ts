@@ -18,11 +18,13 @@ export const routes: Routes = [
   {
     path: 'dashboard',
     canActivate: [authGuard],
-    loadComponent: () => import('./components/dashboard/layout/layout').then((m) => m.DashboardLayoutComponent),
+    loadComponent: () =>
+      import('./components/dashboard/layout/layout').then((m) => m.DashboardLayoutComponent),
     children: [
       {
         path: '',
-        loadComponent: () => import('./components/dashboard/home/home').then((m) => m.HomeComponent),
+        loadComponent: () =>
+          import('./components/dashboard/home/home').then((m) => m.HomeComponent),
       },
       {
         path: 'flujos',
@@ -60,14 +62,18 @@ export const routes: Routes = [
         canActivate: [permissionGuard],
         data: { permission: 'shop' },
         loadComponent: () =>
-          import('./components/dashboard/shop/categorias/list').then((m) => m.CategoriasListComponent),
+          import('./components/dashboard/shop/categorias/list').then(
+            (m) => m.CategoriasListComponent,
+          ),
       },
       {
         path: 'productos',
         canActivate: [permissionGuard],
         data: { permission: 'shop' },
         loadComponent: () =>
-          import('./components/dashboard/shop/productos/list').then((m) => m.ProductosListComponent),
+          import('./components/dashboard/shop/productos/list').then(
+            (m) => m.ProductosListComponent,
+          ),
       },
       {
         path: 'archivos',
@@ -100,7 +106,16 @@ export const routes: Routes = [
       {
         path: 'laboratorio',
         loadComponent: () =>
-          import('./components/dashboard/laboratorio/laboratorio').then((m) => m.LaboratorioComponent),
+          import('./components/dashboard/laboratorio/laboratorio').then(
+            (m) => m.LaboratorioComponent,
+          ),
+      },
+      {
+        path: 'auditoria',
+        canActivate: [permissionGuard],
+        data: { permission: 'auditoria' },
+        loadComponent: () =>
+          import('./components/dashboard/auditoria/auditoria').then((m) => m.AuditoriaComponent),
       },
       {
         path: '**',
