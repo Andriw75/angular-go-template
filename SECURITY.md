@@ -34,6 +34,8 @@ Decisiones actuales:
   memoria, dura `JOB_TTL_MINUTES` y es compartido para quien tenga el permiso.
 - `/archivos`: `publico` sin login, `autenticado` con login y `propietario` solo
   para el dueño.
+- `/auditoria`: permiso `auditoria`. Es solo lectura y consulta `request_logs`;
+  no expone ni permite borrar filas desde la API.
 
 ---
 
@@ -213,7 +215,7 @@ de larga duración, usar `http.NewResponseController(w).SetWriteDeadline`.
   `Vary: Origin` y sin reflejar orígenes no configurados.
 - Logging: el logger de peticiones registra método, ruta, estado, duración, IP
   y usuario (nunca la query string) para no almacenar búsquedas con PII. La tabla
-  `request_logs` debe tener una política de retención (por ejemplo, 90 días).
+  `` debe tener una política de retención (por ejemplo, 90 días).
 - Respuestas JSON y descargas sensibles llevan `Cache-Control: no-store`.
 
 ---

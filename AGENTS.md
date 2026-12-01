@@ -80,6 +80,7 @@ resume y enlaza. No numerar archivos; el orden se controla con esta tabla.
 | Instalaciones / mapas         | Documentado | [docs/flujos/instalaciones-mapas.md](docs/flujos/instalaciones-mapas.md) |
 | Laboratorio de consultas      | Documentado | [docs/flujos/laboratorio.md](docs/flujos/laboratorio.md)                 |
 | Layouts del dashboard         | Documentado | [docs/flujos/dashboard-layouts.md](docs/flujos/dashboard-layouts.md)     |
+| Auditoría de peticiones       | Documentado | [docs/flujos/auditoria.md](docs/flujos/auditoria.md)                     |
 
 ## Diagramas de flujo
 

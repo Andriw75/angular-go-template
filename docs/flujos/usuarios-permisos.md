@@ -32,6 +32,7 @@ Permisos sembrados (`back/infrastructure/database/db.go`):
 | `ventas`               | Gestión de ventas              |
 | `reportes`             | Generación de reportes         |
 | `documentos`           | Gestión de documentos generados |
+| `auditoria`            | Consulta de auditoría HTTP      |
 
 El seed **no crea usuarios por defecto**. Si la tabla `users` está vacía, el
 primer administrador se crea solo cuando `BOOTSTRAP_ADMIN_PASSWORD` está
