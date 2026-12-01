@@ -1,3 +1,11 @@
 # Falso positivo historico: secreto dummy de tests en auth_test.go.
 # El valor real se genera en runtime desde el commit siguiente.
 c2762b88a09f5e5152ed30c97e8381077eacc508:back/api/handlers/auth_test.go:generic-api-key:13
+85a04eacc9d49beb2b25f3b943a4a32d9e5a9ec1:back/api/handlers/auth_test.go:generic-api-key:13
+
+# Falso positivo historico: contrasenas de prueba de usuarios en SQLite.
+# Los tests actuales las generan en runtime con crypto/rand.
+ff5d87e920bcf5a5e3e04b5c755d1c7d7eeab557:back/infrastructure/database/database_test.go:generic-api-key:56
+ff5d87e920bcf5a5e3e04b5c755d1c7d7eeab557:back/infrastructure/database/database_test.go:generic-api-key:75
+ff5d87e920bcf5a5e3e04b5c755d1c7d7eeab557:back/infrastructure/database/database_test.go:generic-api-key:160
+bf0ae327d6c36483b374ed263ea8ed407c27b060:back/infrastructure/database/database_test.go:generic-api-key:423
