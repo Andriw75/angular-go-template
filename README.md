@@ -33,7 +33,7 @@ En otra terminal:
 
 ```bash
 cd front
-npm install
+bun install
 npm start
 ```
 
@@ -55,8 +55,8 @@ go test ./...
 
 # frontend
 cd front
-npm test
-npm run build
+bun run test
+bun run build
 ```
 
 Con `air` (backend) y `ng serve` (frontend) los cambios se recargan solos.

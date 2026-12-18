@@ -113,9 +113,9 @@ Ejecutar:
 
 ```powershell
 cd front
-npm install
+bun install
 # build con base-href para que funcione bajo /template/
-npm run build -- --base-href=/template/
+bun run build -- --base-href=/template/
 ```
 
 Copiar el resultado a la carpeta que sirve nginx:

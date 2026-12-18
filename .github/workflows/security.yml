@@ -35,25 +35,26 @@ jobs:
           govulncheck ./...
 
   frontend:
-    name: Node / audit + build
+    name: Bun / audit + build
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: front
     steps:
       - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: front/package-lock.json
-      - run: npm ci
-      - name: npm audit (producción)
-        run: npm audit --omit=dev --audit-level=high
+          node-version: "24"
+      - run: bun install --frozen-lockfile
+      - name: bun audit (producción)
+        run: bun audit --omit=dev --audit-level=high
       - name: test
-        run: npm test
+        run: bun run test
       - name: build
-        run: npm run build
+        run: bun run build
 
   secrets:
     name: Gitleaks

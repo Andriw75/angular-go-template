@@ -223,7 +223,7 @@ de larga duración, usar `http.NewResponseController(w).SetWriteDeadline`.
 ## 10. Dependencias
 
 - Go: toolchain parcheado (`go 1.26.10`) y `govulncheck ./...`.
-- Node: `npm audit --omit=dev` sin `high`/`critical`.
+- Node: `bun audit --omit=dev` sin `high`/`critical`.
 - `exceljs 4.4.0` arrastra advisories moderados (`uuid`, `archiver`, `glob`,
   `minimatch`) sin parche upstream. Riesgo aceptado: se usa en el navegador para
   generar archivos, no procesa entradas no confiables en servidor. Revisar al
@@ -233,7 +233,7 @@ de larga duración, usar `http.NewResponseController(w).SetWriteDeadline`.
   GHSA-mh63-6h87-95cp / CVE-2025-30204 (corregido en 5.2.2). La validación fija
   `HS256`, exige `exp`, verifica `iat` y rechaza tokens mayores a 4 KiB.
 - `jose@6.2.15` (npm) es dependencia transitiva **solo de desarrollo** de
-  `@angular/cli`; no entra al bundle de producción y `npm audit` no la marca. El
+  `@angular/cli`; no entra al bundle de producción y `bun audit` no la marca. El
   aviso no revisado GHSA-m523-xm42-q7ff apunta a `jose@6.0.10` y no aplica.
 - Dependabot semanal (`.github/dependabot.yml`) para Go modules, npm y GitHub
   Actions.
@@ -244,7 +244,7 @@ de larga duración, usar `http.NewResponseController(w).SetWriteDeadline`.
   stdlib corregidos en 1.27.2/1.27.3. Ajustar también el `go-version` del CI al
   parchear.
 - CI: `.github/workflows/security.yml` ejecuta `go vet`, `go test -race ./...`,
-  `govulncheck`, `npm audit --omit=dev` y `gitleaks`.
+  `govulncheck`, `bun audit --omit=dev` y `gitleaks`.
 
 ---
 
@@ -295,7 +295,7 @@ el frontend: un espacio puede formar parte del secreto.
       revoca su sesión y cierra su SSE.
 - [ ] CAPTCHA activo: se muestra la imagen, el código visual + PoW son válidos,
       honeypot rechaza bots y reusar un token devuelve `captcha_failed`.
-- [ ] `npm audit --omit=dev` y `govulncheck ./...` limpios.
+- [ ] `bun audit --omit=dev` y `govulncheck ./...` limpios.
 - [ ] Revisar que Dependabot no tenga alertas abiertas de JWT/dependencias.
 - [ ] `limit_req` de login probado (429 tras 5 intentos).
 - [ ] `go test ./...` (y `-race` en CI) pasa.

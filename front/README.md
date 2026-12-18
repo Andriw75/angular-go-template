@@ -4,10 +4,10 @@ SPA standalone de Angular 21. La guía general del proyecto está en
 [../README.md](../README.md).
 
 ```bash
-npm install
+bun install
 npm start        # ng serve
-npm test         # vitest
-npm run build    # build de producción
+bun run test         # vitest
+bun run build    # build de producción
 ```
 
 La configuración de desarrollo vive en
