@@ -34,7 +34,7 @@ En otra terminal:
 ```bash
 cd front
 bun install
-npm start
+bun run start
 ```
 
 La SPA queda en `http://localhost:4200` y consume la API según
