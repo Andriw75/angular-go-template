@@ -214,11 +214,15 @@ func seedActivos(ms store.MensajeStore, activos cache.ActivosCache) {
 		slog.Warn("no se pudieron cargar mensajes activos", "error", err)
 		return
 	}
+	pendientes := make([]domain.MensajePendiente, 0, len(mensajes))
 	for _, m := range mensajes {
 		if m.Estado != "finalizado" {
-			activos.Set(m)
+			pendientes = append(pendientes, m)
 		}
 	}
+	// ReplaceAll siembra y descarta entradas obsoletas de arranques anteriores
+	// (en Redis el hash sobrevive reinicios y quedarían zombies).
+	activos.ReplaceAll(pendientes)
 }
 
 // syncPlacement mueve archivos existentes a la carpeta que les corresponde

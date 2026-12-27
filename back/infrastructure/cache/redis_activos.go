@@ -94,3 +94,29 @@ func (s *RedisActivosStore) GetByID(id int64) (domain.MensajePendiente, bool) {
 
 var _ ActivosCache = (*RedisActivosStore)(nil)
 var _ ActivosCache = (*ActivosStore)(nil)
+
+// ReplaceAll reemplaza el hash completo: elimina la clave y vuelve a sembrar
+// desde la lista, descartando entradas obsoletas de arranques anteriores.
+func (s *RedisActivosStore) ReplaceAll(mensajes []domain.MensajePendiente) {
+	ctx, cancel := context.WithTimeout(context.Background(), s.timeout)
+	defer cancel()
+
+	values := make(map[string]interface{}, len(mensajes))
+	for _, m := range mensajes {
+		data, err := json.Marshal(m)
+		if err != nil {
+			slog.Warn("redis activos cache: marshal failed", "error", err, "id", m.ID)
+			continue
+		}
+		values[strconv.FormatInt(m.ID, 10)] = data
+	}
+
+	pipe := s.client.TxPipeline()
+	pipe.Del(ctx, s.key)
+	if len(values) > 0 {
+		pipe.HSet(ctx, s.key, values)
+	}
+	if _, err := pipe.Exec(ctx); err != nil {
+		slog.Warn("redis activos cache: replace all failed", "error", err)
+	}
+}

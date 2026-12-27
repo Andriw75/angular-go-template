@@ -14,6 +14,10 @@ type ActivosCache interface {
 	Delete(id int64)
 	GetAll() []domain.MensajePendiente
 	GetByID(id int64) (domain.MensajePendiente, bool)
+	// ReplaceAll reemplaza el contenido completo de la caché. En el arranque se
+	// usa para sembrar desde la BD y descartar entradas obsoletas de arranques
+	// anteriores (importante en Redis, donde el hash sobrevive reinicios).
+	ReplaceAll(mensajes []domain.MensajePendiente)
 }
 
 type ActivosStore struct {
@@ -23,6 +27,15 @@ type ActivosStore struct {
 
 func NewActivosStore() *ActivosStore {
 	return &ActivosStore{data: make(map[int64]domain.MensajePendiente)}
+}
+
+func (s *ActivosStore) ReplaceAll(mensajes []domain.MensajePendiente) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data = make(map[int64]domain.MensajePendiente, len(mensajes))
+	for _, m := range mensajes {
+		s.data[m.ID] = m
+	}
 }
 
 func (s *ActivosStore) Set(m domain.MensajePendiente) {

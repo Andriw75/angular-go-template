@@ -305,3 +305,22 @@ el frontend: un espacio puede formar parte del secreto.
 - [ ] Subida rechaza archivo con extensión válida pero contenido falso.
 - [ ] `/instalaciones` y documentos revisados con su nivel de acceso.
 - [ ] Logs sin secretos ni PII.
+
+---
+
+## 15. Estado compartido (Redis)
+
+Con `STATE_BACKEND=redis` la revocación JWT, los rate limits de login/captcha,
+la caché de mensajes activos y el fan-out de SSE pasan a Redis (o cualquier
+servidor compatible con RESP). Detalle:
+[docs/arquitectura/estado-compartido.md](docs/arquitectura/estado-compartido.md).
+
+- Si alguna capacidad resuelve `redis`, el backend hace `PING` al arrancar y
+  **no inicia** sin conexión (fail-fast): seguir en memoria en silencio daría
+  una falsa sensación de revocación compartida.
+- La contraseña de `REDIS_URL` se redacta antes de escribirla en logs.
+- Degradación por capacidad: JWT fail-closed (`401`, pide login nuevo), rate
+  limits con fallback local, caché de activos vuelve a la BD, SSE entrega en
+  local aunque el bus falle.
+- El canal Pub/Sub de SSE no lleva firma. En entornos multi-tenant restringir
+  con ACLs de Redis 8/Valkey por usuario de conexión.

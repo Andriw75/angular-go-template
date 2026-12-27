@@ -79,16 +79,6 @@ func (s *RedisTokenStore) Add(jti string, userID int64, expiresAt time.Time) {
 	}
 }
 
-// Rotate reemplaza oldJTI por newJTI durante una renovación deslizante.
-func (s *RedisTokenStore) Rotate(oldJTI, newJTI string, userID int64, expiresAt time.Time) {
-	if oldJTI != "" {
-		s.Remove(oldJTI)
-	}
-	if newJTI != "" {
-		s.Add(newJTI, userID, expiresAt)
-	}
-}
-
 // Remove revoca una sesión concreta (logout).
 func (s *RedisTokenStore) Remove(jti string) {
 	if jti == "" {
@@ -178,4 +168,73 @@ var _ TokenStore = (*RedisTokenStore)(nil)
 
 func (s *RedisTokenStore) String() string {
 	return fmt.Sprintf("RedisTokenStore(%s)", s.prefix)
+}
+
+// redisRotateScript hace atómica la renovación deslizante: elimina el jti
+// viejo, registra el nuevo y actualiza el ZSET del usuario en un solo script.
+// Evita el estado intermedio del Remove+Add por separado (un fallo a mitad
+// podía dejar el token viejo vigente o el nuevo sin registrar).
+var redisRotateScript = redis.NewScript(`
+local oldKey = KEYS[1]
+local newKey = KEYS[2]
+local userKey = KEYS[3]
+
+local userID = ARGV[1]
+local now = tonumber(ARGV[2])
+local ttlMs = tonumber(ARGV[3])
+local score = ARGV[4]
+local oldJTI = ARGV[5]
+local newJTI = ARGV[6]
+local userTTLSec = tonumber(ARGV[7])
+
+if oldJTI ~= '' then
+  redis.call('DEL', oldKey)
+  redis.call('ZREM', userKey, oldJTI)
+end
+if newJTI ~= '' then
+  if ttlMs > 0 then
+    redis.call('SET', newKey, userID, 'PX', ttlMs)
+  else
+    redis.call('SET', newKey, userID)
+  end
+  redis.call('ZADD', userKey, score, newJTI)
+  redis.call('ZREMRANGEBYSCORE', userKey, '-inf', now)
+  redis.call('EXPIRE', userKey, userTTLSec)
+end
+return 1
+`)
+
+// Rotate reemplaza oldJTI por newJTI durante una renovación deslizante de
+// forma atómica.
+func (s *RedisTokenStore) Rotate(oldJTI, newJTI string, userID int64, expiresAt time.Time) {
+	if oldJTI == "" && newJTI == "" {
+		return
+	}
+	ttlMs := int64(0)
+	if !expiresAt.IsZero() {
+		ttl := time.Until(expiresAt)
+		if ttl <= 0 {
+			// El token nuevo ya estaría vencido: solo se retira el viejo.
+			if oldJTI != "" {
+				s.Remove(oldJTI)
+			}
+			return
+		}
+		ttlMs = ttl.Milliseconds()
+	}
+	ctx, cancel := s.context()
+	defer cancel()
+
+	if err := redisRotateScript.Run(ctx, s.client,
+		[]string{s.tokenKey(oldJTI), s.tokenKey(newJTI), s.userKey(userID)},
+		strconv.FormatInt(userID, 10),
+		time.Now().UnixMilli(),
+		ttlMs,
+		strconv.FormatFloat(jwtScore(expiresAt), 'f', -1, 64),
+		oldJTI,
+		newJTI,
+		int64((30*24*time.Hour)/time.Second),
+	).Err(); err != nil {
+		slog.Warn("redis jwt store: rotate failed", "error", err)
+	}
 }

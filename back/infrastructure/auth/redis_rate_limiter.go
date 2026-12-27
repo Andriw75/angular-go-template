@@ -11,8 +11,10 @@ import (
 )
 
 // redisTokenBucketScript implementa el mismo token bucket que RateLimiter de
-// forma atómica en Redis. Recibe la tasa en tokens/segundo, el burst, el
-// timestamp en milisegundos y el TTL de la clave.
+// forma atómica en Redis. Para evitar el drift de punto flotante al acumular
+// recargas, los tokens se almacenan en microtokens enteros (1 token = 1e6).
+// Recibe la tasa en tokens/segundo, el burst, el timestamp en milisegundos y
+// el TTL de la clave.
 var redisTokenBucketScript = redis.NewScript(`
 local key = KEYS[1]
 local rate = tonumber(ARGV[1])
@@ -20,26 +22,31 @@ local burst = tonumber(ARGV[2])
 local now = tonumber(ARGV[3])
 local ttl = tonumber(ARGV[4])
 
+local scale = 1000000
+local rateU = math.floor(rate * scale + 0.5)
+if rateU < 1 then rateU = 1 end
+local burstU = math.floor(burst * scale + 0.5)
+
 local data = redis.call('HMGET', key, 'tokens', 'last')
 local tokens = tonumber(data[1])
 local last = tonumber(data[2])
 if tokens == nil or last == nil then
-  tokens = burst
+  tokens = burstU
   last = now
 end
 
 local elapsed = now - last
 if elapsed < 0 then elapsed = 0 end
-tokens = tokens + (elapsed / 1000.0) * rate
-if tokens > burst then tokens = burst end
+tokens = tokens + math.floor(elapsed * rateU / 1000)
+if tokens > burstU then tokens = burstU end
 
 local allowed = 0
 local retry = 0
-if tokens >= 1 then
-  tokens = tokens - 1
+if tokens >= scale then
+  tokens = tokens - scale
   allowed = 1
 else
-  retry = math.ceil((1 - tokens) / rate * 1000.0)
+  retry = math.ceil((scale - tokens) * 1000 / rateU)
   if retry < 1 then retry = 1 end
 end
 

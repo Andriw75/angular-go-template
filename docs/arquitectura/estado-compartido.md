@@ -47,6 +47,15 @@ uso entre nodos.
 | `<prefix>:activos` | hash | id del mensaje → JSON de `domain.MensajePendiente` |
 | `<prefix>:sse:events` | Pub/Sub | sobres JSON `{origin, module, name, event}` |
 
+## Seguridad del canal y ACLs
+
+El canal Pub/Sub (`<prefix>:sse:events`) es de confianza dentro del cluster: el
+sobre `{origin, module, name, event}` no lleva firma. Si el Redis se comparte
+con terceros (multi-tenant) o el canal queda accesible a más de un servicio,
+usar las ACLs de Redis 8 (o Valkey) para restringir por usuario: solo el
+backend del template debe poder acceder a `<prefix>:sse:*`, `<prefix>:jwt:*`,
+`<prefix>:rl:*`, `<prefix>:login:*` y `<prefix>:activos`.
+
 ## Degradación ante fallos de Redis
 
 - **JWT**: `Exists` devuelve `false` (fail-closed); la petición responde `401`
