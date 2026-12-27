@@ -65,12 +65,12 @@ type MensajePendiente struct {
 func (m *MensajePendiente) SetID(id int64) { m.ID = id }
 
 type Categoria struct {
-	ID             int64     `json:"id"`
-	Nombre         string    `json:"nombre"`
-	Descripcion    string    `json:"descripcion"`
-	Activo         bool      `json:"activo"`
-	CreadoEn       time.Time `json:"creado_en"`
-	ActualizadoEn  time.Time `json:"actualizado_en"`
+	ID            int64     `json:"id"`
+	Nombre        string    `json:"nombre"`
+	Descripcion   string    `json:"descripcion"`
+	Activo        bool      `json:"activo"`
+	CreadoEn      time.Time `json:"creado_en"`
+	ActualizadoEn time.Time `json:"actualizado_en"`
 }
 
 func (c *Categoria) SetID(id int64) { c.ID = id }
