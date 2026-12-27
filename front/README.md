@@ -5,7 +5,7 @@ SPA standalone de Angular 21. La guía general del proyecto está en
 
 ```bash
 bun install
-npm start        # ng serve
+bun run start        # ng serve
 bun run test         # vitest
 bun run build    # build de producción
 ```
