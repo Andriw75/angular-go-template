@@ -170,6 +170,16 @@ nginx -s reload
 
 ---
 
+## Estado compartido (opcional)
+
+`deploy/redis/` contiene un compose con Redis 8 (o Valkey cambiando `.env`)
+para compartir entre instancias la revocación JWT, los rate limits, la caché de
+mensajes activos y el fan-out de SSE. Ver [redis/README.md](redis/README.md) y
+[docs/arquitectura/estado-compartido.md](../docs/arquitectura/estado-compartido.md).
+Sin `STATE_BACKEND=redis` el template sigue funcionando con estado en memoria.
+
+---
+
 ## Flujo resumido
 
 | Modo    | API_URL                     | MEDIA_URL                              | Imágenes activas / públicas          | Imágenes restringidas              |

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -39,6 +40,17 @@ type Config struct {
 	SSERevalidateSeconds    int
 	SSEMaxMinutes           int
 	RequestLogRetentionDays int
+
+	// Estado compartido entre instancias: memory (por defecto) o redis.
+	// "redis" cubre cualquier servidor compatible con RESP (Redis 8, Valkey,
+	// Dragonfly, Garnet o gestionado). Los overrides vacíos heredan StateBackend.
+	StateBackend     string
+	JWTStoreBackend  string
+	RateLimitBackend string
+	CacheBackend     string
+	SSEBackend       string
+	RedisURL         string
+	RedisKeyPrefix   string
 
 	CaptchaEnabled           bool
 	CaptchaSecret            string
@@ -96,6 +108,14 @@ func LoadConfig() (*Config, error) {
 		SSERevalidateSeconds:    getEnvInt("SSE_REVALIDATE_SECONDS", 30),
 		SSEMaxMinutes:           getEnvInt("SSE_MAX_MINUTES", 30),
 		RequestLogRetentionDays: getEnvInt("REQUEST_LOG_RETENTION_DAYS", 90),
+
+		StateBackend:     getEnv("STATE_BACKEND", "memory"),
+		JWTStoreBackend:  getEnv("JWT_STORE_BACKEND", ""),
+		RateLimitBackend: getEnv("RATE_LIMIT_BACKEND", ""),
+		CacheBackend:     getEnv("CACHE_BACKEND", ""),
+		SSEBackend:       getEnv("SSE_BACKEND", ""),
+		RedisURL:         getEnv("REDIS_URL", ""),
+		RedisKeyPrefix:   getEnv("REDIS_KEY_PREFIX", "template"),
 
 		// USE_CAPTCHA es el interruptor principal y no depende de APP_ENV.
 		// CAPTCHA_ENABLED se mantiene como alias de compatibilidad.
@@ -171,6 +191,9 @@ func (c *Config) Validate() error {
 	if c.CSRFCookieName == "" {
 		return fmt.Errorf("CSRF_COOKIE_NAME es obligatorio")
 	}
+	if err := c.validateSharedState(); err != nil {
+		return err
+	}
 
 	if c.CaptchaTTLSeconds < 10 {
 		c.CaptchaTTLSeconds = 120
@@ -242,6 +265,87 @@ func (c *Config) Validate() error {
 		}
 		if c.DBType == "postgres" && c.DBSSLMode == "disable" {
 			return fmt.Errorf("DB_SSLMODE no puede ser disable en produccion con postgres")
+		}
+	}
+	return nil
+}
+
+// normalizeStateBackend acepta los nombres de servidores compatibles con RESP
+// porque todos hablan el mismo protocolo; el cliente es el mismo.
+func normalizeStateBackend(raw string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "memory":
+		return "memory", true
+	case "redis", "valkey", "dragonfly", "garnet":
+		return "redis", true
+	default:
+		return "", false
+	}
+}
+
+func (c *Config) resolveBackend(override string) string {
+	raw := override
+	if strings.TrimSpace(raw) == "" {
+		raw = c.StateBackend
+	}
+	backend, ok := normalizeStateBackend(raw)
+	if !ok {
+		// validateSharedState ya rechazó el valor; aquí se vuelve a memoria para
+		// que un Config construido a mano en tests no apunte a Redis por accidente.
+		return "memory"
+	}
+	return backend
+}
+
+// UseRedisJWTStore indica si la revocación de tokens usa Redis.
+func (c *Config) UseRedisJWTStore() bool { return c.resolveBackend(c.JWTStoreBackend) == "redis" }
+
+// UseRedisRateLimit indica si los limitadores de login/captcha usan Redis.
+func (c *Config) UseRedisRateLimit() bool { return c.resolveBackend(c.RateLimitBackend) == "redis" }
+
+// UseRedisCache indica si la caché de mensajes activos usa Redis.
+func (c *Config) UseRedisCache() bool { return c.resolveBackend(c.CacheBackend) == "redis" }
+
+// UseRedisSSE indica si el fan-out de SSE entre instancias usa Redis Pub/Sub.
+func (c *Config) UseRedisSSE() bool { return c.resolveBackend(c.SSEBackend) == "redis" }
+
+// NeedsRedis centraliza si hay que abrir conexión a Redis al arrancar.
+func (c *Config) NeedsRedis() bool {
+	if c.JWTStoreEnabled && c.UseRedisJWTStore() {
+		return true
+	}
+	return c.UseRedisRateLimit() || c.UseRedisCache() || c.UseRedisSSE()
+}
+
+func (c *Config) validateSharedState() error {
+	if _, ok := normalizeStateBackend(c.StateBackend); !ok {
+		return fmt.Errorf("STATE_BACKEND no soportado: %q (usa memory o redis)", c.StateBackend)
+	}
+	overrides := map[string]string{
+		"JWT_STORE_BACKEND":  c.JWTStoreBackend,
+		"RATE_LIMIT_BACKEND": c.RateLimitBackend,
+		"CACHE_BACKEND":      c.CacheBackend,
+		"SSE_BACKEND":        c.SSEBackend,
+	}
+	for name, value := range overrides {
+		if strings.TrimSpace(value) == "" {
+			continue
+		}
+		if _, ok := normalizeStateBackend(value); !ok {
+			return fmt.Errorf("%s no soportado: %q (usa memory o redis)", name, value)
+		}
+	}
+	if strings.TrimSpace(c.RedisKeyPrefix) == "" {
+		c.RedisKeyPrefix = "template"
+	}
+	c.RedisKeyPrefix = strings.TrimSpace(c.RedisKeyPrefix)
+	if c.NeedsRedis() {
+		if strings.TrimSpace(c.RedisURL) == "" {
+			return fmt.Errorf("REDIS_URL es obligatorio cuando alguna capacidad usa STATE_BACKEND=redis")
+		}
+		u, err := url.Parse(c.RedisURL)
+		if err != nil || (u.Scheme != "redis" && u.Scheme != "rediss") || u.Host == "" {
+			return fmt.Errorf("REDIS_URL inválida: usa redis://[usuario:password@]host:puerto/db o rediss://...")
 		}
 	}
 	return nil

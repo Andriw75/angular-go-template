@@ -7,6 +7,15 @@ import (
 	"back/domain"
 )
 
+// ActivosCache abstrae la caché de mensajes pendientes activos para permitir
+// una implementación local (una instancia) o compartida (Redis).
+type ActivosCache interface {
+	Set(m domain.MensajePendiente)
+	Delete(id int64)
+	GetAll() []domain.MensajePendiente
+	GetByID(id int64) (domain.MensajePendiente, bool)
+}
+
 type ActivosStore struct {
 	mu   sync.RWMutex
 	data map[int64]domain.MensajePendiente

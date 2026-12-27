@@ -14,14 +14,14 @@ type Dependencies struct {
 	CryptManager          *auth.CryptManager
 	JWTStore              auth.TokenStore
 	LoginLimiter          auth.AttemptLimiter
-	LoginIPLimiter        *auth.RateLimiter
+	LoginIPLimiter        auth.RateLimitStore
 	CaptchaManager        auth.CaptchaService
-	CaptchaFailureLimiter *auth.RateLimiter
+	CaptchaFailureLimiter auth.RateLimitStore
 	UserStore             store.UserStore
 	PermisoStore          store.PermisoStore
 	BusStore              store.BusStore
 	MensajeStore          store.MensajeStore
-	ActivosStore          *cache.ActivosStore
+	ActivosStore          cache.ActivosCache
 	CategoriaStore        store.CategoriaStore
 	ProductoStore         store.ProductoStore
 	ImagenStore           store.ImagenStore

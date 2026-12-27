@@ -1,8 +1,12 @@
 package handlers
 
 import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"sync"
 	"time"
@@ -31,13 +35,69 @@ type sseClient struct {
 	expires  time.Time
 }
 
+// SSEBus abstrae el transporte entre instancias (Redis Pub/Sub en producción;
+// nil cuando solo hay una instancia y el hub entrega en local).
+type SSEBus interface {
+	Publish(payload []byte) error
+	Subscribe(ctx context.Context, onMessage func([]byte))
+}
+
+type sseEnvelope struct {
+	Origin string   `json:"origin"`
+	Module string   `json:"module"`
+	Name   string   `json:"name"`
+	Event  SSEEvent `json:"event"`
+}
+
 type SSEHub struct {
-	mu      sync.RWMutex
-	clients map[*sseClient]struct{}
+	mu         sync.RWMutex
+	clients    map[*sseClient]struct{}
+	bus        SSEBus
+	instanceID string
 }
 
 func NewSSEHub() *SSEHub {
-	return &SSEHub{clients: make(map[*sseClient]struct{})}
+	return &SSEHub{
+		clients:    make(map[*sseClient]struct{}),
+		instanceID: newSSEInstanceID(),
+	}
+}
+
+func newSSEInstanceID() string {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err == nil {
+		return hex.EncodeToString(b)
+	}
+	return fmt.Sprintf("inst-%d", time.Now().UnixNano())
+}
+
+// SetBus configura el bus compartido. Debe llamarse antes de StartBus.
+func (h *SSEHub) SetBus(bus SSEBus) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.bus = bus
+}
+
+// StartBus escucha eventos de otras instancias. Los eventos propios se ignoran
+// porque Broadcast ya los entregó en local antes de publicarlos.
+func (h *SSEHub) StartBus(ctx context.Context) {
+	h.mu.RLock()
+	bus := h.bus
+	h.mu.RUnlock()
+	if bus == nil {
+		return
+	}
+	go bus.Subscribe(ctx, func(payload []byte) {
+		var env sseEnvelope
+		if err := json.Unmarshal(payload, &env); err != nil {
+			slog.Warn("sse bus: invalid envelope", "error", err)
+			return
+		}
+		if env.Origin == h.instanceID {
+			return
+		}
+		h.broadcastLocal(env.Module, env.Name, env.Event)
+	})
 }
 
 // Register crea un cliente suscrito a los canales indicados. Devuelve false si
@@ -133,8 +193,30 @@ func (h *SSEHub) Unregister(client *sseClient) {
 	close(client.ch)
 }
 
-// Broadcast envia el evento solo a los clientes suscritos al canal.
+// Broadcast entrega el evento a los clientes locales y lo publica en el bus
+// compartido para que las demás instancias lo entreguen a los suyos.
 func (h *SSEHub) Broadcast(module, name string, event SSEEvent) {
+	h.broadcastLocal(module, name, event)
+
+	h.mu.RLock()
+	bus := h.bus
+	instanceID := h.instanceID
+	h.mu.RUnlock()
+	if bus == nil {
+		return
+	}
+	payload, err := json.Marshal(sseEnvelope{Origin: instanceID, Module: module, Name: name, Event: event})
+	if err != nil {
+		slog.Warn("sse bus: marshal failed", "error", err)
+		return
+	}
+	if err := bus.Publish(payload); err != nil {
+		slog.Warn("sse bus: publish failed", "error", err)
+	}
+}
+
+// broadcastLocal envia el evento solo a los clientes suscritos al canal.
+func (h *SSEHub) broadcastLocal(module, name string, event SSEEvent) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 

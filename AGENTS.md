@@ -114,3 +114,16 @@ migraciones, claves únicas y auditoría HTTP están en
   `go vet ./...`.
 - No hacer commit ni push salvo que se pida explícitamente.
 - No guardar secretos en el repositorio (`.env` está ignorado).
+
+## Guía local y migración
+
+- `.md/` contiene la guía local de preparación para la oferta laboral
+  Node.js + Vue.js (estudio, entrevista, portafolio y ejercicios). Está en
+  `.gitignore`: es material de consulta local y no se versiona en este repo.
+  Punto de entrada: `.md/README.md`.
+- La migración a Node.js + Vue.js **no vive en este repositorio**: está
+  implementada en `../node-vue-template/` (TypeScript en backend y frontend).
+  Comandos, archivos principales y estado: `../node-vue-template/README.md`.
+  Plan de migración: `../node-vue-template/docs/migracion.md`. Referencia del
+  proyecto origen Go + Angular:
+  `../node-vue-template/docs/referencia-golang-angular.md`.
