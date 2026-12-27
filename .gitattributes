@@ -1,0 +1,6 @@
+# Normalizar saltos de línea: LF en el repo, sin sorpresas por core.autocrlf.
+* text=auto
+
+# Go exige LF y gofmt: evita que git/Windows marque todo como modificado.
+*.go text eol=lf
+*.sh text eol=lf

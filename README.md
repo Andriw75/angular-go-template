@@ -33,8 +33,8 @@ En otra terminal:
 
 ```bash
 cd front
-npm install
-npm start
+bun install
+bun run start
 ```
 
 La SPA queda en `http://localhost:4200` y consume la API según
@@ -55,8 +55,8 @@ go test ./...
 
 # frontend
 cd front
-npm test
-npm run build
+bun run test
+bun run build
 ```
 
 Con `air` (backend) y `ng serve` (frontend) los cambios se recargan solos.
