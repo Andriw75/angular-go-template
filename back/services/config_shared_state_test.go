@@ -17,6 +17,8 @@ func TestSharedStateBackendsAndOverrides(t *testing.T) {
 		RateLimitBackend: "memory",
 		CacheBackend:     "memory",
 		SSEBackend:       "memory",
+		JobsBackend:      "memory",
+		CaptchaBackend:   "memory",
 		JWTStoreEnabled:  true,
 	}
 	if cfg.NeedsRedis() {

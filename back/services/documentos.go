@@ -63,6 +63,11 @@ func NewDocumentoService(store store.DocumentoStore, ventas store.VentaStore, re
 
 func (s *DocumentoService) Jobs() *JobStore { return s.jobs }
 
+// SetJobsStateStore conecta el registro compartido opcional de jobs.
+func (s *DocumentoService) SetJobsStateStore(st JobStateStore) {
+	s.jobs.SetStateStore(st)
+}
+
 func (s *DocumentoService) SyncTimeout() time.Duration {
 	return time.Duration(s.cfg.ReportSyncTimeout) * time.Second
 }

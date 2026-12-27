@@ -3,6 +3,7 @@ package services
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -78,9 +79,33 @@ func (j *Job) fail(msg string) {
 }
 
 type JobStore struct {
-	mu   sync.RWMutex
-	jobs map[string]*Job
-	ttl  time.Duration
+	mu    sync.RWMutex
+	jobs  map[string]*Job
+	ttl   time.Duration
+	state JobStateStore
+}
+
+// JobStateStore comparte el estado de los jobs entre instancias. Nil significa
+// solo memoria local (una instancia). La ejecución sigue siendo local: la
+// instancia que crea el job ejecuta la goroutine y su canal Done; el resto de
+// instancias puede leer el progreso vía Get/Load.
+type JobStateStore interface {
+	Save(snap JobSnapshot) error
+	Load(id string) (JobSnapshot, bool)
+	Delete(id string) error
+}
+
+// SetStateStore conecta el registro compartido opcional. Llamar antes de crear
+// jobs.
+func (s *JobStore) SetStateStore(st JobStateStore) { s.state = st }
+
+func (s *JobStore) persist(job *Job) {
+	if s.state == nil {
+		return
+	}
+	if err := s.state.Save(job.Snapshot()); err != nil {
+		slog.Warn("job state store: save failed", "error", err, "id", job.ID)
+	}
 }
 
 func NewJobStore(ttl time.Duration) *JobStore {
@@ -112,6 +137,7 @@ func (s *JobStore) Create(tipo string, run func(job *Job)) *Job {
 	s.mu.Lock()
 	s.jobs[job.ID] = job
 	s.mu.Unlock()
+	s.persist(job)
 
 	go func() {
 		defer func() {
@@ -143,6 +169,10 @@ func (s *JobStore) Update(job *Job, estado string, progreso int, errMsg string, 
 	job.Actualizado = time.Now()
 	job.mu.Unlock()
 
+	// Persistir antes de cerrar Done: quien espere el canal y consulte otra
+	// instancia debe ver el estado final ya compartido.
+	s.persist(job)
+
 	if estado == "listo" || estado == "error" {
 		job.finishedOnce.Do(func() { close(job.Done) })
 	}
@@ -153,6 +183,13 @@ func (s *JobStore) Get(id string) (JobSnapshot, bool) {
 	job, ok := s.jobs[id]
 	s.mu.RUnlock()
 	if !ok {
+		// Otra instancia pudo crear el job: consultar el registro compartido.
+		if s.state != nil {
+			snap, found := s.state.Load(id)
+			if found {
+				return snap, true
+			}
+		}
 		return JobSnapshot{}, false
 	}
 
@@ -184,6 +221,9 @@ func (s *JobStore) cleanup() {
 	for id, job := range s.jobs {
 		if now.After(job.ExpiraEn) {
 			delete(s.jobs, id)
+			if s.state != nil {
+				_ = s.state.Delete(id)
+			}
 		}
 	}
 }

@@ -69,6 +69,13 @@ func main() {
 		loginIPLimiter = auth.NewRedisRateLimiter(redisClient, cfg.RedisKeyPrefix, cfg.LoginIPPerMinute, cfg.LoginIPBurst)
 		captchaFailureLimiter = auth.NewRedisRateLimiter(redisClient, cfg.RedisKeyPrefix, cfg.CaptchaFailurePerMinute, cfg.CaptchaFailureBurst)
 	}
+	if cfg.UseRedisCaptcha() {
+		// Emisión de desafíos por IP compartida y respuesta visual one-time en
+		// Redis: cualquier instancia puede verificar y el replay entre nodos
+		// queda bloqueado (GETDEL atómico).
+		captchaManager.SetIssueLimiter(auth.NewRedisRateLimiter(redisClient, cfg.RedisKeyPrefix, cfg.CaptchaChallengePerMinute, cfg.CaptchaChallengeBurst))
+		captchaManager.SetVisualStore(redisstate.NewCaptchaVisualStore(redisClient, cfg.RedisKeyPrefix))
+	}
 
 	if cfg.JWTStoreEnabled {
 		jwtManager.Store = jwtStore
@@ -105,6 +112,10 @@ func main() {
 	}
 	requestLogStore := database.NewRequestLogStore(db)
 	requestLogWriter := services.NewRequestLogWriter(requestLogStore, 2048)
+	var jobStateStore services.JobStateStore
+	if cfg.UseRedisJobs() {
+		jobStateStore = redisstate.NewJobStateStore(redisClient, cfg.RedisKeyPrefix)
+	}
 	retentionCtx, stopRetention := context.WithCancel(context.Background())
 	go services.RunRequestLogRetention(retentionCtx, requestLogStore, cfg.RequestLogRetentionDays, 24*time.Hour)
 
@@ -134,6 +145,7 @@ func main() {
 		SlowQueryStore:        database.NewLabStore(db, handlers.NewLabNotifier(sseHub), 10, 5, 600, 2_000_000),
 		RequestLogStore:       requestLogStore,
 		RequestLogWriter:      requestLogWriter,
+		JobStateStore:         jobStateStore,
 	}
 	seedActivos(deps.MensajeStore, activos)
 

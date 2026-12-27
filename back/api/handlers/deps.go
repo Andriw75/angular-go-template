@@ -34,4 +34,7 @@ type Dependencies struct {
 	SlowQueryStore        store.SlowQueryStore
 	RequestLogStore       store.RequestLogStore
 	RequestLogWriter      *services.RequestLogWriter
+	// JobStateStore comparte el estado de los jobs de documentos entre
+	// instancias. Nil = solo memoria local.
+	JobStateStore services.JobStateStore
 }
