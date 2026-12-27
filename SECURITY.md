@@ -222,7 +222,7 @@ de larga duración, usar `http.NewResponseController(w).SetWriteDeadline`.
 
 ## 10. Dependencias
 
-- Go: toolchain parcheado (`go 1.26.10`) y `govulncheck ./...`.
+- Go: toolchain parcheado (`go 1.27.3`) y `govulncheck ./...`.
 - Node: `bun audit --omit=dev` sin `high`/`critical`.
 - `exceljs 4.4.0` arrastra advisories moderados (`uuid`, `archiver`, `glob`,
   `minimatch`) sin parche upstream. Riesgo aceptado: se usa en el navegador para
