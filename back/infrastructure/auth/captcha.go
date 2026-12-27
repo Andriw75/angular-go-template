@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"strings"
 	"sync"
@@ -53,16 +54,26 @@ type captchaVisual struct {
 	expires time.Time
 }
 
+// CaptchaVisualStore comparte la respuesta visual y el consumo one-time del
+// CAPTCHA entre instancias. Save registra la respuesta con TTL; Consume la
+// devuelve y la elimina atómicamente (un token solo se puede consumir una vez
+// entre nodos).
+type CaptchaVisualStore interface {
+	Save(tokenID, answer string, expiresAt time.Time) error
+	Consume(tokenID string) (answer string, ok bool, err error)
+}
+
 // CaptchaManager emite y verifica desafios proof-of-work firmados. El registro
-// de tokens usados vive en memoria y se limpia por expiracion; con varias
-// instancias habria que moverlo a un store compartido para evitar replay entre
-// procesos.
+// de respuestas visuales vive en memoria por defecto y se limpia por
+// expiracion; con SetVisualStore pasa a un store compartido (Redis) para
+// verificar y consumir el CAPTCHA una sola vez entre procesos.
 type CaptchaManager struct {
 	secret        []byte
 	ttl           time.Duration
 	difficulty    int
 	maxDifficulty int
-	issueLimiter  *RateLimiter
+	issueLimiter  RateLimitStore
+	visualStore   CaptchaVisualStore
 
 	mu        sync.Mutex
 	used      map[string]time.Time
@@ -101,6 +112,15 @@ func NewCaptchaManager(secret string, ttl time.Duration, difficulty, maxDifficul
 func (m *CaptchaManager) AllowChallenge(ip string) (bool, time.Duration) {
 	return m.issueLimiter.Allow("captcha-challenge|" + ip)
 }
+
+// SetIssueLimiter reemplaza el limitador de emisión por instancia por uno
+// compartido (por ejemplo, Redis). Llamar antes de servir peticiones.
+func (m *CaptchaManager) SetIssueLimiter(l RateLimitStore) { m.issueLimiter = l }
+
+// SetVisualStore activa el registro compartido de respuestas visuales. Con nil
+// (por defecto) el CAPTCHA solo se puede verificar en la instancia que lo
+// emitió.
+func (m *CaptchaManager) SetVisualStore(s CaptchaVisualStore) { m.visualStore = s }
 
 // Challenge crea un desafio firmado con dos capas: proof-of-work y una imagen
 // con un codigo distorsionado. La respuesta visual no viaja al cliente.
@@ -144,7 +164,14 @@ func (m *CaptchaManager) Challenge(ip, userAgent string) (*CaptchaChallenge, err
 	m.mu.Lock()
 	m.pruneLocked(time.Now())
 	m.visuals[id] = captchaVisual{answer: strings.ToUpper(code), expires: expires}
+	visualStore := m.visualStore
 	m.mu.Unlock()
+
+	if visualStore != nil {
+		if err := visualStore.Save(id, strings.ToUpper(code), expires); err != nil {
+			slog.Warn("captcha visual store: save failed, solo local", "error", err)
+		}
+	}
 
 	return &CaptchaChallenge{
 		Enabled:    true,
@@ -200,16 +227,41 @@ func (m *CaptchaManager) Verify(token, nonce, answer, userAgent string) error {
 	if expires, ok := m.used[payload.ID]; ok && now.Before(expires) {
 		return ErrCaptchaUsed
 	}
-	visual, ok := m.visuals[payload.ID]
-	if !ok || now.After(visual.expires) {
-		return ErrCaptchaInvalid
+
+	// Respuesta visual one-time. Con store compartido, Consume es atómico
+	// (GETDEL): un token válido que ya no está en el store ya fue consumido
+	// (en esta u otra instancia) o expiró → tratarlo como usado. Si el store
+	// falla, se degrada al visual local de esta instancia.
+	var visualAnswer string
+	if m.visualStore != nil {
+		answer, ok, err := m.visualStore.Consume(payload.ID)
+		if err != nil {
+			slog.Warn("captcha visual store: consume failed, fallback local", "error", err)
+			visual, ok := m.visuals[payload.ID]
+			if !ok || now.After(visual.expires) {
+				return ErrCaptchaInvalid
+			}
+			delete(m.visuals, payload.ID)
+			visualAnswer = visual.answer
+		} else if !ok {
+			return ErrCaptchaUsed
+		} else {
+			visualAnswer = answer
+		}
+	} else {
+		visual, ok := m.visuals[payload.ID]
+		if !ok || now.After(visual.expires) {
+			return ErrCaptchaInvalid
+		}
+		delete(m.visuals, payload.ID)
+		visualAnswer = visual.answer
 	}
-	delete(m.visuals, payload.ID)
+
 	if len(m.used) >= captchaUsedMaxEntries {
 		return ErrCaptchaInvalid
 	}
 	m.used[payload.ID] = time.UnixMilli(payload.Exp)
-	if subtle.ConstantTimeCompare([]byte(answer), []byte(visual.answer)) != 1 {
+	if subtle.ConstantTimeCompare([]byte(answer), []byte(visualAnswer)) != 1 {
 		return ErrCaptchaInvalid
 	}
 	return nil

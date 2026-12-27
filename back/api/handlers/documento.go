@@ -23,9 +23,13 @@ type DocumentoHandler struct {
 
 func NewDocumentoHandler(deps *Dependencies) *DocumentoHandler {
 	reports := services.NewReporteService(deps.BusStore, deps.VentaStore)
+	svc := services.NewDocumentoService(deps.DocumentoStore, deps.VentaStore, reports, deps.Config)
+	if deps.JobStateStore != nil {
+		svc.SetJobsStateStore(deps.JobStateStore)
+	}
 	return &DocumentoHandler{
 		deps: deps,
-		svc:  services.NewDocumentoService(deps.DocumentoStore, deps.VentaStore, reports, deps.Config),
+		svc:  svc,
 	}
 }
 

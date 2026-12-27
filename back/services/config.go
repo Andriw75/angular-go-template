@@ -49,6 +49,8 @@ type Config struct {
 	RateLimitBackend string
 	CacheBackend     string
 	SSEBackend       string
+	JobsBackend      string
+	CaptchaBackend   string
 	RedisURL         string
 	RedisKeyPrefix   string
 
@@ -114,6 +116,8 @@ func LoadConfig() (*Config, error) {
 		RateLimitBackend: getEnv("RATE_LIMIT_BACKEND", ""),
 		CacheBackend:     getEnv("CACHE_BACKEND", ""),
 		SSEBackend:       getEnv("SSE_BACKEND", ""),
+		JobsBackend:      getEnv("JOBS_BACKEND", ""),
+		CaptchaBackend:   getEnv("CAPTCHA_BACKEND", ""),
 		RedisURL:         getEnv("REDIS_URL", ""),
 		RedisKeyPrefix:   getEnv("REDIS_KEY_PREFIX", "template"),
 
@@ -309,12 +313,20 @@ func (c *Config) UseRedisCache() bool { return c.resolveBackend(c.CacheBackend) 
 // UseRedisSSE indica si el fan-out de SSE entre instancias usa Redis Pub/Sub.
 func (c *Config) UseRedisSSE() bool { return c.resolveBackend(c.SSEBackend) == "redis" }
 
+// UseRedisJobs indica si el estado de los jobs de documentos se comparte en Redis.
+func (c *Config) UseRedisJobs() bool { return c.resolveBackend(c.JobsBackend) == "redis" }
+
+// UseRedisCaptcha indica si los tokens CAPTCHA usados se registran en Redis
+// (replay único entre instancias).
+func (c *Config) UseRedisCaptcha() bool { return c.resolveBackend(c.CaptchaBackend) == "redis" }
+
 // NeedsRedis centraliza si hay que abrir conexión a Redis al arrancar.
 func (c *Config) NeedsRedis() bool {
 	if c.JWTStoreEnabled && c.UseRedisJWTStore() {
 		return true
 	}
-	return c.UseRedisRateLimit() || c.UseRedisCache() || c.UseRedisSSE()
+	return c.UseRedisRateLimit() || c.UseRedisCache() || c.UseRedisSSE() ||
+		c.UseRedisJobs() || c.UseRedisCaptcha()
 }
 
 func (c *Config) validateSharedState() error {
@@ -326,6 +338,8 @@ func (c *Config) validateSharedState() error {
 		"RATE_LIMIT_BACKEND": c.RateLimitBackend,
 		"CACHE_BACKEND":      c.CacheBackend,
 		"SSE_BACKEND":        c.SSEBackend,
+		"JOBS_BACKEND":       c.JobsBackend,
+		"CAPTCHA_BACKEND":    c.CaptchaBackend,
 	}
 	for name, value := range overrides {
 		if strings.TrimSpace(value) == "" {

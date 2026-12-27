@@ -321,6 +321,8 @@ servidor compatible con RESP). Detalle:
 - La contraseña de `REDIS_URL` se redacta antes de escribirla en logs.
 - Degradación por capacidad: JWT fail-closed (`401`, pide login nuevo), rate
   limits con fallback local, caché de activos vuelve a la BD, SSE entrega en
-  local aunque el bus falle.
+  local aunque el bus falle, jobs siguen solo en memoria local si Redis no
+  responde al guardar, y el CAPTCHA verifica contra el visual local de la
+  instancia emisora.
 - El canal Pub/Sub de SSE no lleva firma. En entornos multi-tenant restringir
   con ACLs de Redis 8/Valkey por usuario de conexión.

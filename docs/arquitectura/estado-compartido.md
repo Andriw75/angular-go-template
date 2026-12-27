@@ -14,11 +14,12 @@ conservar sesiones/revocaciones entre reinicios, el template puede usar Redis
 | Rate limit por IP y fallos de CAPTCHA | `auth.RateLimiter` | `auth.RedisRateLimiter` (token bucket en Lua) |
 | Caché de mensajes activos | `cache.ActivosStore` (mapa) | `cache.RedisActivosStore` (hash `template:activos`) |
 | Fan-out SSE entre instancias | `SSEHub` solo local | `SSEHub` + `cache.RedisSSEBus` (Pub/Sub `template:sse:events`) |
+| Estado de jobs de documentos | `services.JobStore` en memoria | `redisstate.JobStateStore` (`template:job:<id>` con TTL; la ejecución sigue en la instancia que crea el job) |
+| CAPTCHA | respuesta visual y consumo por instancia | `redisstate.CaptchaVisualStore` (`template:captcha:<id>`, GETDEL atómico): cualquier instancia verifica y el replay entre nodos queda bloqueado |
 
-El `CaptchaManager` mantiene en memoria el registro de tokens usados y su
-límite de emisión por instancia; el límite de fallos de CAPTCHA sí se comparte
-con Redis. Migrarlo queda como fase posterior si se necesita CAPTCHA de un solo
-uso entre nodos.
+El `CaptchaManager` degrada al visual local si Redis falla al verificar; el
+límite de emisión de desafíos por IP también se comparte con
+`RedisRateLimiter` cuando `CAPTCHA_BACKEND=redis`.
 
 ## Variables
 
@@ -29,6 +30,8 @@ uso entre nodos.
 | `RATE_LIMIT_BACKEND` | vacío \| `memory` \| `redis` | Override para limitadores de login/captcha |
 | `CACHE_BACKEND` | vacío \| `memory` \| `redis` | Override para la caché de mensajes activos |
 | `SSE_BACKEND` | vacío \| `memory` \| `redis` | Override para el bus SSE entre instancias |
+| `JOBS_BACKEND` | vacío \| `memory` \| `redis` | Override para el estado compartido de los jobs de documentos |
+| `CAPTCHA_BACKEND` | vacío \| `memory` \| `redis` | Override para la respuesta visual y el consumo one-time del CAPTCHA |
 | `REDIS_URL` | `redis://...` \| `rediss://...` | Obligatoria si alguna capacidad resuelve `redis`; admite usuario, contraseña, DB y TLS |
 | `REDIS_KEY_PREFIX` | defecto `template` | Prefijo de todas las claves del template |
 
@@ -46,6 +49,8 @@ uso entre nodos.
 | `<prefix>:login:<ip>\|<usuario>` | hash con TTL | intentos fallidos (`first`, `count`, `blocked`) |
 | `<prefix>:activos` | hash | id del mensaje → JSON de `domain.MensajePendiente` |
 | `<prefix>:sse:events` | Pub/Sub | sobres JSON `{origin, module, name, event}` |
+| `<prefix>:job:<id>` | string con TTL | JSON de `services.JobSnapshot` (estado compartido de jobs) |
+| `<prefix>:captcha:<id>` | string con TTL | respuesta visual; se consume con GETDEL (one-time) |
 
 ## Seguridad del canal y ACLs
 
