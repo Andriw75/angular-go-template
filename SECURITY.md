@@ -222,7 +222,7 @@ de larga duración, usar `http.NewResponseController(w).SetWriteDeadline`.
 
 ## 10. Dependencias
 
-- Go: toolchain parcheado (`go 1.27.3`) y `govulncheck ./...`.
+- Go: toolchain parcheado (`go 1.27.5`) y `govulncheck ./...`.
 - Node: `bun audit --omit=dev` sin `high`/`critical`.
 - `exceljs 4.4.0` arrastra advisories moderados (`uuid`, `archiver`, `glob`,
   `minimatch`) sin parche upstream. Riesgo aceptado: se usa en el navegador para
@@ -240,9 +240,9 @@ de larga duración, usar `http.NewResponseController(w).SetWriteDeadline`.
 - Gitleaks: los secretos de test se generan en runtime; `.gitleaksignore`
   conserva el fingerprint del falso positivo histórico (`auth_test.go`). No se
   permite añadir credenciales reales ni de ejemplo con forma de secreto.
-- El toolchain local debe ser **1.27.3+**: `govulncheck` reporta avisos de la
-  stdlib corregidos en 1.27.2/1.27.3. Ajustar también el `go-version` del CI al
-  parchear.
+- El toolchain local debe ser **1.27.5+**: `govulncheck` reporta avisos de la
+  stdlib corregidos en 1.27.4/1.27.5 (GO-2026-6859, GO-2026-7037/7038/7039,
+  GO-2026-7049/7051/7052). Ajustar también el `go-version` del CI al parchear.
 - CI: `.github/workflows/security.yml` ejecuta `go vet`, `go test -race ./...`,
   `govulncheck`, `bun audit --omit=dev` y `gitleaks`.
 
