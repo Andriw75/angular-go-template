@@ -30,7 +30,7 @@ ng build --base-href=/template/
 
 Arranca `air` y `ng serve` una sola vez: al guardar cambios en Go o Angular se
 recompilan y recargan automáticamente, sin reiniciar nada a mano. `air` también
-vigila `.env`. `npm start` es un alias de `ng serve`.
+vigila `.env`. `bun run start` es un alias de `ng serve`.
 
 ## Base de datos
 
@@ -58,7 +58,7 @@ vigila `.env`. `npm start` es un alias de `ng serve`.
 - Login con rate limit en nginx y en Go (`LOGIN_MAX_ATTEMPTS`, etc.).
 - Antes de cerrar un cambio en `back/`: `go build ./...`, `go vet ./...`,
   `go test ./...` (`-race` en CI) y `govulncheck ./...`. En `front/`:
-  `npm audit --omit=dev` y `npm run build`.
+  `bun audit --omit=dev` y `bun run build`.
 
 ## Documentación por flujo
 

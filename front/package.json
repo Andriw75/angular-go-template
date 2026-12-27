@@ -10,7 +10,7 @@
     "test:watch": "vitest"
   },
   "private": true,
-  "packageManager": "npm@11.4.1",
+  "packageManager": "bun@1.4.5",
   "dependencies": {
     "@angular/common": "^21.2.26",
     "@angular/compiler": "^21.2.26",
@@ -37,4 +37,3 @@
     "vitest": "^4.1.12"
   }
 }
-

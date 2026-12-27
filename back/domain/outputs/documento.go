@@ -26,25 +26,25 @@ type DocumentoEventoResponse struct {
 }
 
 type DocumentoResponse struct {
-	ID               int64                       `json:"id"`
-	Tipo             string                      `json:"tipo"`
-	Serie            string                      `json:"serie"`
-	Anio             int                         `json:"anio"`
-	Correlativo      int64                       `json:"correlativo"`
-	Codigo           string                      `json:"codigo"`
-	Politica         string                      `json:"politica"`
-	Estado           string                      `json:"estado"`
-	Plantilla        string                      `json:"plantilla"`
-	PlantillaVersion string                      `json:"plantilla_version"`
-	Version          int                         `json:"version"`
-	CreadoEn         string                      `json:"creado_en"`
-	ActualizadoEn    string                      `json:"actualizado_en"`
-	EmitidoEn        string                      `json:"emitido_en"`
-	AnuladoEn        *string                     `json:"anulado_en,omitempty"`
-	MotivoAnulacion  string                      `json:"motivo_anulacion,omitempty"`
-	OrigenID         *int64                      `json:"origen_id,omitempty"`
-	Archivos         []DocumentoArchivoResponse  `json:"archivos"`
-	Eventos          []DocumentoEventoResponse   `json:"eventos"`
+	ID               int64                      `json:"id"`
+	Tipo             string                     `json:"tipo"`
+	Serie            string                     `json:"serie"`
+	Anio             int                        `json:"anio"`
+	Correlativo      int64                      `json:"correlativo"`
+	Codigo           string                     `json:"codigo"`
+	Politica         string                     `json:"politica"`
+	Estado           string                     `json:"estado"`
+	Plantilla        string                     `json:"plantilla"`
+	PlantillaVersion string                     `json:"plantilla_version"`
+	Version          int                        `json:"version"`
+	CreadoEn         string                     `json:"creado_en"`
+	ActualizadoEn    string                     `json:"actualizado_en"`
+	EmitidoEn        string                     `json:"emitido_en"`
+	AnuladoEn        *string                    `json:"anulado_en,omitempty"`
+	MotivoAnulacion  string                     `json:"motivo_anulacion,omitempty"`
+	OrigenID         *int64                     `json:"origen_id,omitempty"`
+	Archivos         []DocumentoArchivoResponse `json:"archivos"`
+	Eventos          []DocumentoEventoResponse  `json:"eventos"`
 }
 
 func ToDocumentoResponse(d *domain.Documento) DocumentoResponse {
