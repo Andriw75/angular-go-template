@@ -9,12 +9,15 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/redis/go-redis/v9"
+
 	"back/api"
 	"back/api/handlers"
 	"back/domain"
 	"back/infrastructure/auth"
 	"back/infrastructure/cache"
 	"back/infrastructure/database"
+	"back/infrastructure/redisstate"
 	"back/infrastructure/storage"
 	"back/services"
 	"back/store"
@@ -29,14 +32,28 @@ func main() {
 		os.Exit(1)
 	}
 
-	jwtStore := auth.NewJWTStore()
+	ctx := context.Background()
+
+	var redisClient *redis.Client
+	if cfg.NeedsRedis() {
+		redisClient, err = redisstate.Open(ctx, cfg.RedisURL)
+		if err != nil {
+			slog.Error("failed to connect to shared state", "error", err)
+			os.Exit(1)
+		}
+		defer redisClient.Close()
+		slog.Info("shared state ready", "backend", "redis", "url", redisstate.RedactURL(cfg.RedisURL), "prefix", cfg.RedisKeyPrefix)
+	}
+
+	var jwtStore auth.TokenStore = auth.NewJWTStore()
+	if cfg.JWTStoreEnabled && cfg.UseRedisJWTStore() {
+		jwtStore = auth.NewRedisTokenStore(redisClient, cfg.RedisKeyPrefix)
+	}
 	jwtManager := auth.NewJWTManager(cfg.JWTSecret, cfg.JWTExpirationMin, cfg.JWTRenewMin)
 	cryptManager := auth.NewCryptManager()
-	loginLimiter := auth.NewLoginLimiter(
-		cfg.LoginMaxAttempts,
-		time.Duration(cfg.LoginWindowMinutes)*time.Minute,
-		time.Duration(cfg.LoginBlockMinutes)*time.Minute,
-	)
+	loginWindow := time.Duration(cfg.LoginWindowMinutes) * time.Minute
+	loginBlock := time.Duration(cfg.LoginBlockMinutes) * time.Minute
+	var loginLimiter auth.AttemptLimiter = auth.NewLoginLimiter(cfg.LoginMaxAttempts, loginWindow, loginBlock)
 	captchaManager := auth.NewCaptchaManager(
 		cfg.CaptchaSecret,
 		time.Duration(cfg.CaptchaTTLSeconds)*time.Second,
@@ -45,8 +62,13 @@ func main() {
 		cfg.CaptchaChallengePerMinute,
 		cfg.CaptchaChallengeBurst,
 	)
-	loginIPLimiter := auth.NewRateLimiter(cfg.LoginIPPerMinute, cfg.LoginIPBurst)
-	captchaFailureLimiter := auth.NewRateLimiter(cfg.CaptchaFailurePerMinute, cfg.CaptchaFailureBurst)
+	var loginIPLimiter auth.RateLimitStore = auth.NewRateLimiter(cfg.LoginIPPerMinute, cfg.LoginIPBurst)
+	var captchaFailureLimiter auth.RateLimitStore = auth.NewRateLimiter(cfg.CaptchaFailurePerMinute, cfg.CaptchaFailureBurst)
+	if cfg.UseRedisRateLimit() {
+		loginLimiter = auth.NewRedisAttemptLimiter(redisClient, cfg.RedisKeyPrefix, cfg.LoginMaxAttempts, loginWindow, loginBlock)
+		loginIPLimiter = auth.NewRedisRateLimiter(redisClient, cfg.RedisKeyPrefix, cfg.LoginIPPerMinute, cfg.LoginIPBurst)
+		captchaFailureLimiter = auth.NewRedisRateLimiter(redisClient, cfg.RedisKeyPrefix, cfg.CaptchaFailurePerMinute, cfg.CaptchaFailureBurst)
+	}
 
 	if cfg.JWTStoreEnabled {
 		jwtManager.Store = jwtStore
@@ -59,7 +81,6 @@ func main() {
 	}
 	defer db.Close()
 
-	ctx := context.Background()
 	if err := db.Migrate(ctx); err != nil {
 		slog.Error("failed to migrate database schema", "error", err)
 		os.Exit(1)
@@ -70,8 +91,18 @@ func main() {
 	}
 	slog.Info("database ready", "type", db.Type())
 
-	activos := cache.NewActivosStore()
+	var activos cache.ActivosCache = cache.NewActivosStore()
+	if cfg.UseRedisCache() {
+		activos = cache.NewRedisActivosStore(redisClient, cfg.RedisKeyPrefix)
+	}
 	sseHub := handlers.NewSSEHub()
+	var stopSSEBus context.CancelFunc
+	if cfg.UseRedisSSE() {
+		sseHub.SetBus(cache.NewRedisSSEBus(redisClient, cfg.RedisKeyPrefix))
+		var sseBusCtx context.Context
+		sseBusCtx, stopSSEBus = context.WithCancel(context.Background())
+		sseHub.StartBus(sseBusCtx)
+	}
 	requestLogStore := database.NewRequestLogStore(db)
 	requestLogWriter := services.NewRequestLogWriter(requestLogStore, 2048)
 	retentionCtx, stopRetention := context.WithCancel(context.Background())
@@ -157,6 +188,9 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
+	if stopSSEBus != nil {
+		stopSSEBus()
+	}
 	deps.SlowQueryStore.CancelAll(shutdownCtx)
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
@@ -174,17 +208,21 @@ func main() {
 	slog.Info("server stopped")
 }
 
-func seedActivos(ms store.MensajeStore, activos *cache.ActivosStore) {
+func seedActivos(ms store.MensajeStore, activos cache.ActivosCache) {
 	mensajes, err := ms.FindAll(context.Background())
 	if err != nil {
 		slog.Warn("no se pudieron cargar mensajes activos", "error", err)
 		return
 	}
+	pendientes := make([]domain.MensajePendiente, 0, len(mensajes))
 	for _, m := range mensajes {
 		if m.Estado != "finalizado" {
-			activos.Set(m)
+			pendientes = append(pendientes, m)
 		}
 	}
+	// ReplaceAll siembra y descarta entradas obsoletas de arranques anteriores
+	// (en Redis el hash sobrevive reinicios y quedarían zombies).
+	activos.ReplaceAll(pendientes)
 }
 
 // syncPlacement mueve archivos existentes a la carpeta que les corresponde

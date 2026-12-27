@@ -15,9 +15,12 @@ import (
 // credenciales antiguas (por ejemplo, un admin creado con el seed anterior).
 //
 // Uso (desde back/):
-//   NEW_PASSWORD='...' go run ./cmd/set_password -user USUARIO_ADMIN
+//
+//	NEW_PASSWORD='...' go run ./cmd/set_password -user USUARIO_ADMIN
+//
 // o:
-//   go run ./cmd/set_password -user USUARIO_ADMIN -password '...'
+//
+//	go run ./cmd/set_password -user USUARIO_ADMIN -password '...'
 func main() {
 	username := flag.String("user", "", "usuario a actualizar")
 	password := flag.String("password", "", "nueva contraseña (mejor usar NEW_PASSWORD)")

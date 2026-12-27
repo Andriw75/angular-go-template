@@ -9,6 +9,13 @@ import (
 
 // RateLimiter aplica un token bucket en memoria por clave. Es adecuado para
 // limitar la emisión de desafíos, fallos de CAPTCHA y intentos de login por IP.
+// RateLimitStore abstrae el limitador de tasa para permitir implementaciones
+// en memoria (una instancia) o compartidas (Redis compatible).
+type RateLimitStore interface {
+	Allow(key string) (bool, time.Duration)
+	Reset(key string)
+}
+
 type RateLimiter struct {
 	mu        sync.Mutex
 	buckets   map[string]*rateBucket

@@ -1,0 +1,31 @@
+name: template-redis
+
+services:
+  redis:
+    image: ${REDIS_IMAGE:-redis:8.12.2-alpine}
+    container_name: template-redis
+    restart: unless-stopped
+    command:
+      - /bin/sh
+      - -c
+      - exec "$$REDIS_SERVER_BIN" /usr/local/etc/redis/redis.conf --requirepass "$$REDIS_PASSWORD"
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Define REDIS_PASSWORD en deploy/redis/.env}
+      REDIS_SERVER_BIN: ${REDIS_SERVER_BIN:-redis-server}
+      REDIS_CLI_BIN: ${REDIS_CLI_BIN:-redis-cli}
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - ./redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - redis-data:/data
+    mem_limit: 320m
+    stop_grace_period: 10s
+    healthcheck:
+      test: ["CMD-SHELL", "$$REDIS_CLI_BIN --no-auth-warning -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+volumes:
+  redis-data:
